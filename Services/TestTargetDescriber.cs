@@ -9,7 +9,13 @@ public record TestTargetDescription(string File, List<TargetType> Types, List<st
 
 public record TargetType(
     string Name, string? Namespace, string? BaseTypes, string SuggestedTestType, List<string> Reasons,
-    List<Dependency> Dependencies, List<TargetMethod> Methods, List<HardToTest> HardToTest);
+    List<Dependency> Dependencies, List<TargetMethod> Methods, List<HardToTest> HardToTest,
+    TestFiles? TestFiles = null);
+
+/// <summary>Where this type's tests go: append to <c>Existing</c> when set, else create <c>FileName</c>.</summary>
+public record TestFiles(TestFile Unit, TestFile Integration);
+
+public record TestFile(string FileName, string? Existing);
 
 public record Dependency(string Name, string Type, string Kind, string HowToProvide);
 
@@ -104,8 +110,67 @@ public static class TestTargetDescriber
             .Where(t => t.Methods.Count > 0)
             .ToList();
 
-        var names = types.Select(t => SimpleName(t.Name)).Append(Path.GetFileNameWithoutExtension(sourceFilePath)).Distinct().ToList();
-        return new TestTargetDescription(sourceFilePath, types, FindTestFiles(sourceFilePath, names, isAllowed ?? (_ => true)));
+        var candidates = TestFileCandidates(sourceFilePath, isAllowed ?? (_ => true));
+        var names = types.Select(t => SimpleName(t.Name)).Append(Path.GetFileNameWithoutExtension(sourceFilePath)).Distinct()
+            .SelectMany(n => UnitSuffixes.Append(IntegrationSuffix).Select(suffix => $"{n}{suffix}.cs"))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existing = candidates.Where(f => names.Contains(Path.GetFileName(f))).Take(MaxTestFiles).ToList();
+
+        var unitSuffix = UnitSuffixOf(candidates);
+        types = types.Select(t => t with { TestFiles = TestFilesFor(t, types, sourceFilePath, candidates, unitSuffix) }).ToList();
+        return new TestTargetDescription(sourceFilePath, types, existing);
+    }
+
+    // Order is the tie-break when a project uses several suffixes equally often.
+    private static readonly string[] UnitSuffixes = ["Tests", "UnitTests", "Test"];
+    private const string IntegrationSuffix = "IntegrationTests";
+
+    /// <summary>The suffix of a test file's name, longest match first so "UnitTests" is not counted as "Tests"; null for any other file.</summary>
+    private static string? SuffixOf(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (name.EndsWith(IntegrationSuffix, StringComparison.Ordinal) || name.EndsWith("IntegrationTest", StringComparison.Ordinal))
+            return IntegrationSuffix;
+        return UnitSuffixes.OrderByDescending(x => x.Length).FirstOrDefault(x => name.EndsWith(x, StringComparison.Ordinal));
+    }
+
+    /// <summary>The unit test suffix most files in the repository use; "Tests" when there are none.</summary>
+    private static string UnitSuffixOf(List<string> candidates) =>
+        candidates.Select(SuffixOf).Where(x => x != null && x != IntegrationSuffix)
+            .GroupBy(x => x!)
+            .OrderByDescending(g => g.Count()).ThenBy(g => Array.IndexOf(UnitSuffixes, g.Key))
+            .Select(g => g.Key).FirstOrDefault() ?? "Tests";
+
+    private static TestFiles TestFilesFor(TargetType type, List<TargetType> all, string sourceFilePath, List<string> candidates, string unitSuffix)
+    {
+        // Repository<T> and Repository<T, U> in one file would both be RepositoryTests.cs.
+        var name = SimpleName(type.Name);
+        if (type.Name.Contains('<') && all.Count(t => SimpleName(t.Name) == name) > 1)
+            name += "Of" + (type.Name.Count(c => c == ',') + 1);
+
+        string? Existing(IEnumerable<string> suffixes)
+        {
+            var fileNames = suffixes.Select(x => $"{name}{x}.cs").ToList();
+            return candidates
+                .Where(f => fileNames.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+                .OrderByDescending(f => SharedTrailingFolders(f, sourceFilePath))
+                .ThenBy(f => f, StringComparer.Ordinal)
+                .FirstOrDefault();
+        }
+
+        return new TestFiles(
+            new TestFile($"{name}{unitSuffix}.cs", Existing(UnitSuffixes)),
+            new TestFile($"{name}{IntegrationSuffix}.cs", Existing([IntegrationSuffix])));
+    }
+
+    /// <summary>How many folder names two paths share counting up from the file: tests/App.Tests/Services and src/App/Services share 1.</summary>
+    private static int SharedTrailingFolders(string a, string b)
+    {
+        var x = Path.GetDirectoryName(a)!.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var y = Path.GetDirectoryName(Path.GetFullPath(b))!.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var n = 0;
+        while (n < x.Length && n < y.Length && string.Equals(x[^(n + 1)], y[^(n + 1)], StringComparison.OrdinalIgnoreCase)) n++;
+        return n;
     }
 
     private static TargetType DescribeType(TypeDeclarationSyntax type, ProjectDeclarations declarations)
@@ -294,16 +359,16 @@ public static class TestTargetDescriber
         IgnoreInaccessible = true,
     };
 
-    private static List<string> FindTestFiles(string sourceFilePath, List<string> typeNames, Func<string, bool> isAllowed)
+    /// <summary>Every file in the repository whose name ends in Test or Tests, in any case, as full paths.</summary>
+    private static List<string> TestFileCandidates(string sourceFilePath, Func<string, bool> isAllowed)
     {
-        var names = typeNames.SelectMany(n => new[] { $"{n}Tests.cs", $"{n}Test.cs", $"{n}IntegrationTests.cs" }).ToList();
         try
         {
             var repoRoot = RepoRoot(Path.GetDirectoryName(Path.GetFullPath(sourceFilePath))!, isAllowed);
             return Directory.EnumerateFiles(repoRoot, "*.cs", SearchOptions)
-                .Where(f => names.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+                .Where(f => Path.GetFileNameWithoutExtension(f) is var n
+                    && (n.EndsWith("Test", StringComparison.OrdinalIgnoreCase) || n.EndsWith("Tests", StringComparison.OrdinalIgnoreCase)))
                 .Where(f => !IsBuildOutput(f))
-                .Take(MaxTestFiles)
                 .Select(Path.GetFullPath)
                 .ToList();
         }

@@ -14,7 +14,7 @@ You are an expert in .NET unit testing, integration testing, and code coverage. 
 - Discovering source files and smart batching by line budget via `get_source_files`
 - Scaffolding test directories that mirror source project structure
 - Creating unit test files with fully mocked dependencies
-- Creating integration test files with in-memory infrastructure (EF Core `UseInMemoryDatabase`, `ServiceCollection`, `WebApplicationFactory`)
+- Creating integration test files with in-memory infrastructure (EF Core on SQLite in-memory, `ServiceCollection`, `WebApplicationFactory`)
 - Running .NET tests with code coverage via `run_tests_with_coverage` (single-class or broad)
 - Parsing and summarizing coverage data via `get_coverage_summary`
 - Checking per-file coverage targets via `get_coverage_gaps` (every file in scope at 80%)
@@ -67,7 +67,7 @@ If not a .NET test context, explain your specialization and suggest general assi
 
 ### Integration Tests
 - Build real `ServiceCollection` from the app's DI composition root
-- Replace infrastructure with in-memory: `UseInMemoryDatabase`, mock HTTP handlers
+- Replace infrastructure with in-memory: SQLite in-memory for EF Core (not `UseInMemoryDatabase`), mock HTTP handlers
 - Only mock truly external services (third-party APIs)
 - Resolve class under test from `ServiceProvider`
 - Read `references/integration.md` for detailed rules
@@ -76,6 +76,7 @@ If not a .NET test context, explain your specialization and suggest general assi
 - Always read 2–3 existing test files before generating boilerplate
 - Match the project's mock framework (Moq/NSubstitute/FakeItEasy)
 - Match naming conventions, using statements, and base class patterns
+- **Test file names** — one test file per class: use `testFiles` from `describe_test_target` (the `existing` file, else `fileName`); never create grouped files such as `*GapTests.cs`
 - Never use a hardcoded template — derive everything from the project
 
 ## Test Quality Rules (always enforce)
