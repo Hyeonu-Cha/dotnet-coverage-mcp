@@ -9,10 +9,12 @@ Integration tests verify that real services work together through the DI contain
 - Build a real `ServiceCollection` matching the application's DI composition root
 - Register real application services (the same `AddXxx()` extensions used in `Program.cs` or `Startup.cs`)
 - Replace infrastructure with in-memory implementations:
-  - **EF Core DbContext** → `UseInMemoryDatabase("TestDb_" + Guid.NewGuid())`
+  - **EF Core DbContext** → SQLite in-memory: open a `SqliteConnection("DataSource=:memory:")`, `UseSqlite(connection)`, then `EnsureCreated()`. Not `UseInMemoryDatabase`: it ignores constraints, foreign keys and transactions, so tests pass that fail against a real database
   - **HTTP clients** → mock `HttpMessageHandler` or use `WebApplicationFactory`
   - **External APIs** → mock the interface
-- Build `ServiceProvider` and resolve the class under test
+- Build the `ServiceProvider`, create a scope, and resolve the class under test **by the type it is registered as** (`IExampleService`, not `ExampleService`, when registered as `AddScoped<IExampleService, ExampleService>()`)
+
+Packages: `Microsoft.EntityFrameworkCore.Sqlite` (and `Microsoft.AspNetCore.Mvc.Testing` for `WebApplicationFactory`).
 
 ## In-Memory Database Pattern
 
@@ -21,27 +23,38 @@ Integration tests verify that real services work together through the DI contain
 [TestFixture]
 public class ExampleServiceIntegrationTests
 {
+    private SqliteConnection _connection;
     private ServiceProvider _serviceProvider;
-    private ExampleService _sut;
+    private IServiceScope _scope;
+    private IExampleService _sut;
 
     [SetUp]
     public void SetUp()
     {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open(); // the database lives as long as this connection is open
+
         var services = new ServiceCollection();
         services.AddScoped<IExampleService, ExampleService>();
         services.AddScoped<IRepository, Repository>();
-        services.AddDbContext<AppDbContext>(options =>
-            options.UseInMemoryDatabase("TestDb_" + Guid.NewGuid()));
+        services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
 
-        var httpClientMock = new Mock<IExternalApiClient>();
-        services.AddSingleton(httpClientMock.Object);
+        var externalApiMock = new Mock<IExternalApiClient>();
+        services.AddSingleton(externalApiMock.Object);
 
         _serviceProvider = services.BuildServiceProvider();
-        _sut = _serviceProvider.GetRequiredService<ExampleService>();
+        _scope = _serviceProvider.CreateScope();
+        _scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        _sut = _scope.ServiceProvider.GetRequiredService<IExampleService>();
     }
 
     [TearDown]
-    public void TearDown() => _serviceProvider?.Dispose();
+    public void TearDown()
+    {
+        _scope?.Dispose();
+        _serviceProvider?.Dispose();
+        _connection?.Dispose();
+    }
 }
 ```
 
@@ -49,25 +62,35 @@ public class ExampleServiceIntegrationTests
 ```csharp
 public class ExampleServiceIntegrationTests : IDisposable
 {
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly ServiceProvider _serviceProvider;
-    private readonly ExampleService _sut;
+    private readonly IServiceScope _scope;
+    private readonly IExampleService _sut;
 
     public ExampleServiceIntegrationTests()
     {
+        _connection.Open(); // the database lives as long as this connection is open
+
         var services = new ServiceCollection();
         services.AddScoped<IExampleService, ExampleService>();
         services.AddScoped<IRepository, Repository>();
-        services.AddDbContext<AppDbContext>(options =>
-            options.UseInMemoryDatabase("TestDb_" + Guid.NewGuid()));
+        services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
 
-        var httpClientMock = new Mock<IExternalApiClient>();
-        services.AddSingleton(httpClientMock.Object);
+        var externalApiMock = new Mock<IExternalApiClient>();
+        services.AddSingleton(externalApiMock.Object);
 
         _serviceProvider = services.BuildServiceProvider();
-        _sut = _serviceProvider.GetRequiredService<ExampleService>();
+        _scope = _serviceProvider.CreateScope();
+        _scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        _sut = _scope.ServiceProvider.GetRequiredService<IExampleService>();
     }
 
-    public void Dispose() => _serviceProvider?.Dispose();
+    public void Dispose()
+    {
+        _scope.Dispose();
+        _serviceProvider.Dispose();
+        _connection.Dispose();
+    }
 }
 ```
 
@@ -76,55 +99,68 @@ public class ExampleServiceIntegrationTests : IDisposable
 [TestClass]
 public class ExampleServiceIntegrationTests
 {
+    private SqliteConnection _connection;
     private ServiceProvider _serviceProvider;
-    private ExampleService _sut;
+    private IServiceScope _scope;
+    private IExampleService _sut;
 
     [TestInitialize]
     public void SetUp()
     {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open(); // the database lives as long as this connection is open
+
         var services = new ServiceCollection();
         services.AddScoped<IExampleService, ExampleService>();
         services.AddScoped<IRepository, Repository>();
-        services.AddDbContext<AppDbContext>(options =>
-            options.UseInMemoryDatabase("TestDb_" + Guid.NewGuid()));
+        services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
 
-        var httpClientMock = new Mock<IExternalApiClient>();
-        services.AddSingleton(httpClientMock.Object);
+        var externalApiMock = new Mock<IExternalApiClient>();
+        services.AddSingleton(externalApiMock.Object);
 
         _serviceProvider = services.BuildServiceProvider();
-        _sut = _serviceProvider.GetRequiredService<ExampleService>();
+        _scope = _serviceProvider.CreateScope();
+        _scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        _sut = _scope.ServiceProvider.GetRequiredService<IExampleService>();
     }
 
     [TestCleanup]
-    public void TearDown() => _serviceProvider?.Dispose();
+    public void TearDown()
+    {
+        _scope?.Dispose();
+        _serviceProvider?.Dispose();
+        _connection?.Dispose();
+    }
 }
 ```
 
 ## WebApplicationFactory Pattern (for API/controller-level tests)
+
+Replace the app's database provider in `ConfigureTestServices`, which runs after the app's own registrations. Removing only `DbContextOptions<AppDbContext>` is not enough on EF Core 9 and later: the app's provider is also kept in `IDbContextOptionsConfiguration<AppDbContext>`, and the first query fails with "Services for database providers ... have been registered". On EF Core 8, drop that line.
 
 ### NUnit
 ```csharp
 [TestFixture]
 public class ExampleControllerIntegrationTests
 {
+    private SqliteConnection _connection;
     private WebApplicationFactory<Program> _factory;
     private HttpClient _client;
 
     [SetUp]
     public void SetUp()
     {
-        _factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder =>
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
             {
-                builder.ConfigureServices(services =>
-                {
-                    var descriptor = services.SingleOrDefault(
-                        d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
-                    if (descriptor != null) services.Remove(descriptor);
-                    services.AddDbContext<AppDbContext>(options =>
-                        options.UseInMemoryDatabase("TestDb_" + Guid.NewGuid()));
-                });
-            });
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>(); // EF Core 9+
+                services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+            }));
+        using (var scope = _factory.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
         _client = _factory.CreateClient();
     }
 
@@ -133,39 +169,49 @@ public class ExampleControllerIntegrationTests
     {
         _client?.Dispose();
         _factory?.Dispose();
+        _connection?.Dispose();
     }
 }
 ```
 
 ### xUnit
 ```csharp
-public class ExampleControllerIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+public class ExampleControllerIntegrationTests : IClassFixture<WebApplicationFactory<Program>>, IDisposable
 {
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _client;
 
     public ExampleControllerIntegrationTests(WebApplicationFactory<Program> factory)
     {
-        _client = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureServices(services =>
+        _connection.Open();
+        _factory = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
             {
-                var descriptor = services.SingleOrDefault(
-                    d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
-                if (descriptor != null) services.Remove(descriptor);
-                services.AddDbContext<AppDbContext>(options =>
-                    options.UseInMemoryDatabase("TestDb_" + Guid.NewGuid()));
-            });
-        }).CreateClient();
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>(); // EF Core 9+
+                services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+            }));
+        using (var scope = _factory.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        _client = _factory.CreateClient();
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+        _connection.Dispose();
     }
 }
 ```
 
 ## Rules
-- Use unique database names per test (`Guid.NewGuid()`) to prevent test pollution
+- Open a new SQLite in-memory connection per test, so each test gets an empty database
 - Seed test data in setup or at the start of each test — never rely on shared state
 - Only mock what is truly external (third-party APIs, email, SMS)
 - Let real services, repositories, and validators run through the DI pipeline
-- Dispose `ServiceProvider` in teardown/cleanup to prevent leaks
+- Dispose the scope, `ServiceProvider` (or factory) and connection in teardown/cleanup to prevent leaks
 - Test names: `MethodName_Scenario_ExpectedOutcome`
 - Assert on observable outcomes (return values, database state) not internal behavior
 - If no EF Core / database dependency, just use `ServiceCollection` with real registrations

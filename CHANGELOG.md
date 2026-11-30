@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `describe_test_target` did not find test files named `{Class}UnitTests.cs`, so a class tested
+  in `DocumentServiceUnitTests.cs` looked untested and `scaffold-test-files` created a second
+  file, `DocumentServiceTests.cs`, next to it. Those files are now found.
+- The integration test template in `scaffold-test-files` generated tests that failed on first run:
+  the `ServiceCollection` examples resolved `ExampleService` when only `IExampleService` was
+  registered, and the `WebApplicationFactory` examples left the app's own database provider
+  registered on EF Core 9 and later ("Services for database providers ... have been
+  registered"). Both are fixed.
+- The template, the agent and `scaffold-test-files` used EF Core's `UseInMemoryDatabase`, which
+  ignores constraints and transactions, while `describe_test_target` recommended SQLite
+  in-memory. All now use SQLite in-memory.
+
+### Added
+- `describe_test_target` returns `testFiles` per class: the unit and integration test file to
+  append to (`existing`) or create (`fileName`), following the suffix the repository already
+  uses. The skills write tests only to that file, one per class, and never to grouped files
+  such as `*GapTests.cs`.
+
 ## [2.1.0] - 2026-11-20
 
 ### Fixed

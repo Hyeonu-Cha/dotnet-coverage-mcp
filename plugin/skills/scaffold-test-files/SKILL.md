@@ -34,7 +34,8 @@ Call `describe_test_target` on the source file. Per class it returns:
 - **Dependencies** — each constructor parameter with its `kind` and `howToProvide` (mock an interface, `NullLogger<T>.Instance` for a logger, `Options.Create(...)` for options, a real instance for a sealed or concrete class, SQLite in-memory for a `DbContext`, ...)
 - **Methods** — public and internal signatures to create test stubs for, with `decisionPoints` as a rough count of tests needed
 - **suggestedTestType** (`unit` / `integration` / `either`) with `reasons`, which decide between Step 6 and Step 7
-- **existingTestFiles** — if the class already has a test file, extend it instead (use `improve-test-coverage`)
+- **testFiles** — per class, the test file to use: `unit` and `integration`, each with `fileName` and `existing` (see Step 3)
+- **existingTestFiles** — every test file found for the source file; if the class already has one, extend it instead (use `improve-test-coverage`)
 
 ### Step 2: Detect test project structure
 Scan the solution for test projects:
@@ -62,6 +63,12 @@ Map the source path to test paths by mirroring the subfolder structure:
 - `TestProject/IntegrationTests/Subproject/Services/ExampleServiceIntegrationTests.cs`
 
 Create any missing directories.
+
+**Test file naming: one test file per class, named by `describe_test_target`**
+- Write each class's tests to `testFiles.<unit|integration>.existing` when it is set. Never create a second file for the same class and test type.
+- Otherwise create `testFiles.<unit|integration>.fileName` in the mirrored folder above. Use no other file name: the server has already matched the suffix the repository uses (`Tests`, `UnitTests` or `Test`), dropped generic type parameters, and given each class in a multi-class source file its own file.
+- Never create grouped files (`*GapTests.cs`, `ServicesTests.cs`, `ControllersTests.cs`). Leave existing grouped files where they are.
+- Shared test infrastructure (`WebApplicationFactory` subclasses, `TestAuthHandler`, builders) goes in its own helper files, not in test classes.
 
 ### Step 4: Read project conventions
 Before generating boilerplate, read 2–3 existing test files in the test project to learn:
@@ -94,10 +101,10 @@ Create the integration test file with clean DI + in-memory infrastructure:
 - Namespace mirroring source namespace
 - Test class in the project's framework style
 - Per-test setup building a real `ServiceCollection` with:
-  - In-memory database (`UseInMemoryDatabase`) if EF Core `DbContext` is used
+  - SQLite in-memory database (`UseSqlite` on an open `DataSource=:memory:` connection, then `EnsureCreated()`) if EF Core `DbContext` is used — not `UseInMemoryDatabase`
   - Real service registrations from the project's DI composition root
   - Only external services mocked (HTTP clients, third-party APIs)
-- `ServiceProvider` built and class under test resolved from DI
+- `ServiceProvider` built and class under test resolved from a scope, by the type it is registered as (usually its interface)
 - Empty test method stubs for each public method
 
 ### Step 8: Restore NuGet packages
@@ -113,6 +120,7 @@ List all created directories and files with their paths.
 - [ ] Source file was read and class/constructor/methods extracted
 - [ ] Test project structure detected correctly (separate vs unified)
 - [ ] Directory structure mirrors the source path
+- [ ] Each test file is named exactly as `testFiles` gives it, or is the `existing` file
 - [ ] Unit test file follows project's existing mock framework and conventions
 - [ ] Integration test file uses in-memory infrastructure with real DI
 - [ ] No hardcoded templates — boilerplate matches what's already in the project

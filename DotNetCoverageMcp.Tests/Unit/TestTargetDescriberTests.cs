@@ -184,6 +184,83 @@ public class TestTargetDescriberTests : IDisposable
             .Which.Should().EndWith(Path.Combine("tests", "App.Tests", "OrderServiceTests.cs"));
     }
 
+    private string WriteTest(string relativePath)
+    {
+        var path = Path.Combine(_repo, "tests", relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, $"public class {Path.GetFileNameWithoutExtension(path)} {{ }}");
+        return path;
+    }
+
+    [Fact]
+    public void TestFiles_PointAtTheExistingFile_AndNameTheMissingOne()
+    {
+        var files = DescribeOrderService().TestFiles!;
+
+        files.Unit.FileName.Should().Be("OrderServiceTests.cs");
+        files.Unit.Existing.Should().EndWith(Path.Combine("tests", "App.Tests", "OrderServiceTests.cs"));
+        files.Integration.FileName.Should().Be("OrderServiceIntegrationTests.cs");
+        files.Integration.Existing.Should().BeNull();
+    }
+
+    [Fact]
+    public void UnitTestsSuffix_IsFound_AndUsedForNewFiles_WhenMostFilesUseIt()
+    {
+        // Regression: DocumentServiceUnitTests.cs was not found, so a second unit test file,
+        // DocumentServiceTests.cs, was scaffolded next to it.
+        var unitTests = WriteTest(Path.Combine("App.UnitTests", "DocumentServiceUnitTests.cs"));
+        WriteTest(Path.Combine("App.UnitTests", "ClockUnitTests.cs"));
+        WriteTest(Path.Combine("App.IntegrationTests", "ClockIntegrationTests.cs")); // not a "Tests" vote
+        var source = Write("DocumentService.cs", "namespace App; public class DocumentService { public int A() => 1; } public class Indexer { public int B() => 2; }");
+
+        var description = TestTargetDescriber.Describe(source);
+
+        description.ExistingTestFiles.Should().Equal(unitTests);
+        var document = description.Types.Single(t => t.Name == "DocumentService").TestFiles!;
+        document.Unit.Existing.Should().Be(unitTests);
+        document.Unit.FileName.Should().Be("DocumentServiceUnitTests.cs");
+        description.Types.Single(t => t.Name == "Indexer").TestFiles!.Unit
+            .Should().Be(new TestFile("IndexerUnitTests.cs", null), "two UnitTests files outvote one Tests file");
+    }
+
+    [Fact]
+    public void UnitSuffix_IsTests_OnATie()
+    {
+        WriteTest(Path.Combine("App.Tests", "ClockUnitTests.cs")); // one each with OrderServiceTests.cs
+
+        var files = TestTargetDescriber.Describe(Write("Indexer.cs", "namespace App; public class Indexer { public int B() => 2; }"))
+            .Types.Single().TestFiles!;
+
+        files.Unit.Should().Be(new TestFile("IndexerTests.cs", null));
+    }
+
+    [Fact]
+    public void ExistingFile_InTheSameFolderAsTheSource_WinsOverOneElsewhere()
+    {
+        var mirrored = WriteTest(Path.Combine("App.Tests", "Services", "OrderServiceTests.cs"));
+        var services = Path.Combine(_app, "Services");
+        Directory.CreateDirectory(services);
+        var source = Path.Combine(services, "OrderService.cs");
+        File.WriteAllText(source, OrderService);
+
+        TestTargetDescriber.Describe(source).Types.Single(t => t.Name == "OrderService").TestFiles!.Unit.Existing
+            .Should().Be(mirrored);
+    }
+
+    [Fact]
+    public void GenericTypes_DropTheirTypeParameters_UnlessTwoWouldShareAName()
+    {
+        var source = Write("Repos.cs", """
+            namespace App;
+            public class Cache<T> { public T Get() => default!; }
+            public class Repository<T> { public T Get() => default!; }
+            public class Repository<T, U> { public U Get(T id) => default!; }
+            """);
+
+        TestTargetDescriber.Describe(source).Types.Select(t => t.TestFiles!.Unit.FileName)
+            .Should().Equal("CacheTests.cs", "RepositoryOf1Tests.cs", "RepositoryOf2Tests.cs");
+    }
+
     [Fact]
     public void ExistingTestFiles_AreNotSearchedForAboveTheAllowedRoot()
     {

@@ -196,7 +196,7 @@ Returns a one-line `summary` (e.g. `xunit 2.9.3 on VSTest, coverlet.collector, M
 
 ### `describe_test_target`
 
-For a source file, per class: constructor dependencies with how to provide each in a test (mock, `NullLogger`, `Options.Create`, real instance for sealed/concrete classes, SQLite for a `DbContext`), public/internal methods with signatures and decision points, calls a test can't control (`DateTime.Now`, `File.*`, `Guid.NewGuid()`...) with the usual seam, a suggested test type with reasons, and existing test files. Syntax-only.
+For a source file, per class: constructor dependencies with how to provide each in a test (mock, `NullLogger`, `Options.Create`, real instance for sealed/concrete classes, SQLite for a `DbContext`), public/internal methods with signatures and decision points, calls a test can't control (`DateTime.Now`, `File.*`, `Guid.NewGuid()`...) with the usual seam, a suggested test type with reasons, and existing test files. Per class, `testFiles` names the test file to use for `unit` and `integration` tests: `existing` when one is found (closest to the source's folder when there are several), otherwise a `fileName` that follows the suffix most of the repository's test files use (`Tests`, `UnitTests` or `Test`; `Tests` on a tie or with none), with generic type parameters dropped. Syntax-only.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
