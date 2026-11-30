@@ -32,7 +32,7 @@ All tests must pass before opening a pull request. CI runs the same commands on
 dotnet run
 ```
 The server speaks MCP over stdio; pair it with an MCP client (Claude Code, Gemini
-CLI) per the README's MCP Client Configuration section.
+CLI) per the README's Install section.
 
 ## Pull Request Guidelines
 
