@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A new unit test file is named `{Class}UnitTests.cs` when the repository has no test files yet,
+  or when its files use `Tests` and `UnitTests` equally often; it was `{Class}Tests.cs`. A
+  repository where most test files end in `Tests` still gets `{Class}Tests.cs`.
+
 ### Fixed
 - `describe_test_target` did not find test files named `{Class}UnitTests.cs`, so a class tested
   in `DocumentServiceUnitTests.cs` looked untested and `scaffold-test-files` created a second

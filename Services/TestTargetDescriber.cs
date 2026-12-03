@@ -122,7 +122,7 @@ public static class TestTargetDescriber
     }
 
     // Order is the tie-break when a project uses several suffixes equally often.
-    private static readonly string[] UnitSuffixes = ["Tests", "UnitTests", "Test"];
+    private static readonly string[] UnitSuffixes = ["UnitTests", "Tests", "Test"];
     private const string IntegrationSuffix = "IntegrationTests";
 
     /// <summary>The suffix of a test file's name, longest match first so "UnitTests" is not counted as "Tests"; null for any other file.</summary>
@@ -134,12 +134,12 @@ public static class TestTargetDescriber
         return UnitSuffixes.OrderByDescending(x => x.Length).FirstOrDefault(x => name.EndsWith(x, StringComparison.Ordinal));
     }
 
-    /// <summary>The unit test suffix most files in the repository use; "Tests" when there are none.</summary>
+    /// <summary>The unit test suffix most files in the repository use; "UnitTests" on a tie or when there are none.</summary>
     private static string UnitSuffixOf(List<string> candidates) =>
         candidates.Select(SuffixOf).Where(x => x != null && x != IntegrationSuffix)
             .GroupBy(x => x!)
             .OrderByDescending(g => g.Count()).ThenBy(g => Array.IndexOf(UnitSuffixes, g.Key))
-            .Select(g => g.Key).FirstOrDefault() ?? "Tests";
+            .Select(g => g.Key).FirstOrDefault() ?? "UnitTests";
 
     private static TestFiles TestFilesFor(TargetType type, List<TargetType> all, string sourceFilePath, List<string> candidates, string unitSuffix)
     {
