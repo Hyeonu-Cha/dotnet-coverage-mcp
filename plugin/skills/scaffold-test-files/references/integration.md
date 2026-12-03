@@ -139,10 +139,10 @@ public class ExampleServiceIntegrationTests
 Try these in order, and stop at the first that works:
 
 1. **SQLite in-memory**, as above. SQLite wins even when the project's existing tests use `UseInMemoryDatabase`.
-2. **SQLite with schemas folded into table names**, when `EnsureCreated()` fails with `table "client" already exists`: SQLite has no schemas, so `sales.client` and `loan.client` collide. Add this test-only class to the test project and apply it on the SQLite options only; the app's own `DbContext` and its SQL Server mappings are untouched:
+2. **SQLite with schemas folded into table names**, when `EnsureCreated()` fails with `table "customer" already exists`: SQLite has no schemas, so `sales.customer` and `billing.customer` collide. Add this test-only class to the test project and apply it on the SQLite options only; the app's own `DbContext` and its SQL Server mappings are untouched:
 
    ```csharp
-   // Test project only: sales.client -> sales_client on SQLite.
+   // Test project only: sales.customer -> sales_customer on SQLite.
    public class SqliteSchemaFlattener(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)
    {
        public override void Customize(ModelBuilder modelBuilder, DbContext context)

@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code looks wrong is reported as a possible bug, never made to pass by changing its assertion,
   and methods that need SQL Server (stored procedures, raw SQL) are listed with the reason.
 - The integration template covers models SQLite can't create: schemas folded into table names
-  when two schemas share a table name (`table "client" already exists`), then
+  when two schemas share a table name (`table "customer" already exists`), then
   `UseInMemoryDatabase`, then reporting the class. It also covers controllers without
   `WebApplicationFactory`, through `ActivatorUtilities`.
 - `describe_test_target` returns `testFiles` per class: the unit and integration test file to

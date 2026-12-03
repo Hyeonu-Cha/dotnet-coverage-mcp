@@ -112,6 +112,10 @@ Bring every file in src/Orders to 80% line and branch coverage. The tests are in
 Which methods in OrderService.cs have no tests yet?
 ```
 
+```
+Bring src/Orders to 80% coverage, integration tests first, then unit tests for what's left. The tests are in tests/Orders.Tests.
+```
+
 The agent then works in a loop:
 
 1. **Discover**: `get_source_files` on a folder or `.csproj` lists the files to cover, grouped into batches.
@@ -133,9 +137,7 @@ With the [plugin](#plugin-skills-and-agent)'s `improve-test-coverage` skill, you
 | First | Unit tests, with every dependency mocked | Integration tests: your classes run together for real, EF Core on SQLite in-memory, only external services (HTTP APIs, storage, email) mocked |
 | Then | Integration tests only for classes that need them (a `DbContext` dependency, a hosted service) | Unit tests for the gaps the integration tests didn't reach, usually error and catch branches |
 
-```
-Bring every file in src/Orders to 80% line and branch coverage with integration-first. The tests are in tests/Orders.Tests.
-```
+Ask for it in plain words, as in the last example under [Get started](#get-started).
 
 Either way, each class gets its own test files: `OrderServiceUnitTests.cs` and `OrderServiceIntegrationTests.cs`, or the suffix your test project already uses. Tests for different classes never go into one combined file, and each file sets up its own mocks.
 
@@ -152,14 +154,26 @@ Either way, each class gets its own test files: `OrderServiceUnitTests.cs` and `
 
 </details>
 
+<details>
+<summary>Requires</summary>
+
+| For | Needs | Added by the agent if missing |
+|---|---|---|
+| Choosing the strategy | The plugin's `improve-test-coverage` skill (Claude Code). With the MCP server alone the tools still work, but no skill sets the order: say which tests you want first. | No |
+| Mocking | Moq, NSubstitute or FakeItEasy in the test project, whichever it already uses | Yes |
+| A `DbContext` | `Microsoft.EntityFrameworkCore.Sqlite` in the test project | Yes |
+| Controllers through `WebApplicationFactory` | `Microsoft.AspNetCore.Mvc.Testing`, and an app whose host starts in tests | The package yes; host startup no (the agent falls back to creating controllers directly) |
+
+</details>
+
 ### What the agent reports instead of testing
 
 The agent writes test files only and never changes your production code. Some things no test can fix, so it lists them in its final report instead of retrying:
 
 | Reported | Why | Example |
 |---|---|---|
-| **Possible bugs** | A test failed because the code does something its name or callers don't imply. The agent doesn't change the test to match, which would lock the bug in. | `LoanAccountController.Get: returns 500 for an unknown id instead of 404` |
-| **Methods that need SQL Server** | Stored procedures and raw SQL don't run on SQLite. | `StatementRepository.GetStatementsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server` |
+| **Possible bugs** | A test failed because the code does something its name or callers don't imply. The agent doesn't change the test to match, which would lock the bug in. | `OrderController.Get: returns 500 for an unknown id instead of 404` |
+| **Methods that need SQL Server** | Stored procedures and raw SQL don't run on SQLite. | `OrderRepository.GetMonthlyTotalsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server` |
 | **Excluded files** | Not test targets: entry points, DI registration, generated code, data-only models. | `Program.cs` |
 | **Files not in the report** | The test project doesn't reference their project, so no test can cover them. | |
 
