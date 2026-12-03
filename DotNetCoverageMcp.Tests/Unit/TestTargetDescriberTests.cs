@@ -224,9 +224,32 @@ public class TestTargetDescriberTests : IDisposable
     }
 
     [Fact]
-    public void UnitSuffix_IsTests_OnATie()
+    public void UnitSuffix_IsUnitTests_OnATie()
     {
         WriteTest(Path.Combine("App.Tests", "ClockUnitTests.cs")); // one each with OrderServiceTests.cs
+
+        var files = TestTargetDescriber.Describe(Write("Indexer.cs", "namespace App; public class Indexer { public int B() => 2; }"))
+            .Types.Single().TestFiles!;
+
+        files.Unit.Should().Be(new TestFile("IndexerUnitTests.cs", null));
+    }
+
+    [Fact]
+    public void UnitSuffix_IsUnitTests_WhenTheRepositoryHasNoTestFiles()
+    {
+        File.Delete(Path.Combine(_repo, "tests", "App.Tests", "OrderServiceTests.cs"));
+
+        var files = DescribeOrderService().TestFiles!;
+
+        files.Unit.Should().Be(new TestFile("OrderServiceUnitTests.cs", null));
+        files.Integration.Should().Be(new TestFile("OrderServiceIntegrationTests.cs", null));
+    }
+
+    [Fact]
+    public void UnitSuffix_IsTests_WhenMostFilesUseIt()
+    {
+        WriteTest(Path.Combine("App.Tests", "ClockTests.cs")); // two Tests with OrderServiceTests.cs
+        WriteTest(Path.Combine("App.Tests", "MailerUnitTests.cs"));
 
         var files = TestTargetDescriber.Describe(Write("Indexer.cs", "namespace App; public class Indexer { public int B() => 2; }"))
             .Types.Single().TestFiles!;

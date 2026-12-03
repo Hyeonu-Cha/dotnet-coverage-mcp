@@ -55,18 +55,18 @@ Map the source path to test paths by mirroring the subfolder structure:
 **Source:** `MainProject/Subproject/Services/ExampleService.cs`
 
 **Separate projects:**
-- `TestProject.UnitTests/Subproject/Services/ExampleServiceTests.cs`
+- `TestProject.UnitTests/Subproject/Services/ExampleServiceUnitTests.cs`
 - `TestProject.IntegrationTests/Subproject/Services/ExampleServiceIntegrationTests.cs`
 
 **Single project:**
-- `TestProject/UnitTests/Subproject/Services/ExampleServiceTests.cs`
+- `TestProject/UnitTests/Subproject/Services/ExampleServiceUnitTests.cs`
 - `TestProject/IntegrationTests/Subproject/Services/ExampleServiceIntegrationTests.cs`
 
 Create any missing directories.
 
 **Test file naming: one test file per class, named by `describe_test_target`**
 - Write each class's tests to `testFiles.<unit|integration>.existing` when it is set. Never create a second file for the same class and test type.
-- Otherwise create `testFiles.<unit|integration>.fileName` in the mirrored folder above. Use no other file name: the server has already matched the suffix the repository uses (`Tests`, `UnitTests` or `Test`), dropped generic type parameters, and given each class in a multi-class source file its own file.
+- Otherwise create `testFiles.<unit|integration>.fileName` in the mirrored folder above. Use no other file name: the server has already matched the suffix most of the repository's test files use (`UnitTests`, `Tests` or `Test`; `UnitTests` when there are none or on a tie), dropped generic type parameters, and given each class in a multi-class source file its own file.
 - Never create grouped files (`*GapTests.cs`, `ServicesTests.cs`, `ControllersTests.cs`). Leave existing grouped files where they are.
 - Shared test infrastructure (`WebApplicationFactory` subclasses, `TestAuthHandler`, builders) goes in its own helper files, not in test classes.
 

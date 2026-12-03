@@ -20,7 +20,7 @@ Unit tests isolate the class under test by mocking **all** injected dependencies
 ### NUnit
 ```csharp
 [TestFixture]
-public class ExampleServiceTests
+public class ExampleServiceUnitTests
 {
     private Mock<IRepository> _repositoryMock;
     private Mock<ILogger<ExampleService>> _loggerMock;
@@ -45,13 +45,13 @@ public class ExampleServiceTests
 
 ### xUnit
 ```csharp
-public class ExampleServiceTests
+public class ExampleServiceUnitTests
 {
     private readonly Mock<IRepository> _repositoryMock;
     private readonly Mock<ILogger<ExampleService>> _loggerMock;
     private readonly ExampleService _sut;
 
-    public ExampleServiceTests()
+    public ExampleServiceUnitTests()
     {
         _repositoryMock = new Mock<IRepository>();
         _loggerMock = new Mock<ILogger<ExampleService>>();
@@ -71,7 +71,7 @@ public class ExampleServiceTests
 ### MSTest
 ```csharp
 [TestClass]
-public class ExampleServiceTests
+public class ExampleServiceUnitTests
 {
     private Mock<IRepository> _repositoryMock;
     private Mock<ILogger<ExampleService>> _loggerMock;
@@ -96,7 +96,7 @@ public class ExampleServiceTests
 ```
 
 ## Rules
-- One class per test file
+- One class per test file, named as `testFiles.unit.fileName` from `describe_test_target` gives it
 - Test name: `MethodName_Condition_ExpectedResult`
 - Max 1–3 assertions per test
 - Use data-driven attributes for input variations (`[TestCase]` NUnit, `[InlineData]` xUnit, `[DataRow]` MSTest)
