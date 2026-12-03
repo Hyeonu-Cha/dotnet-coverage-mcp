@@ -101,7 +101,7 @@ Create the integration test file with clean DI + in-memory infrastructure:
 - Namespace mirroring source namespace
 - Test class in the project's framework style
 - Per-test setup building a real `ServiceCollection` with:
-  - SQLite in-memory database (`UseSqlite` on an open `DataSource=:memory:` connection, then `EnsureCreated()`) if EF Core `DbContext` is used — not `UseInMemoryDatabase`
+  - SQLite in-memory database (`UseSqlite` on an open `DataSource=:memory:` connection, then `EnsureCreated()`) if EF Core `DbContext` is used — not `UseInMemoryDatabase`. If the model doesn't build on SQLite, follow "When SQLite can't create the model" in `references/integration.md`
   - Real service registrations from the project's DI composition root
   - Only external services mocked (HTTP clients, third-party APIs)
 - `ServiceProvider` built and class under test resolved from a scope, by the type it is registered as (usually its interface)

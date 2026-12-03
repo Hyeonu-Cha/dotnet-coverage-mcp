@@ -354,7 +354,7 @@ The `plugin/` folder holds Claude Code skills and an agent for guided coverage w
 
 | Skill / agent | For |
 |---|---|
-| `improve-test-coverage` | The full loop: run, find gaps, write tests, repeat until every file reaches 80%. |
+| `improve-test-coverage` | The full loop: run, find gaps, write tests, repeat until every file reaches 80%. Unit tests first by default, or integration tests first with `testStrategy: integration-first`. |
 | `analyze-coverage-gaps` | Find uncovered branches and compare diffs. |
 | `run-coverage` | Run tests and view the coverage report. |
 | `scaffold-test-files` | Create test folders and files that mirror the source structure. |

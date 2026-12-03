@@ -26,6 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-memory. All now use SQLite in-memory.
 
 ### Added
+- `improve-test-coverage` takes `testStrategy: integration-first`: each batch gets integration
+  tests first (real services, SQLite in-memory, only external services mocked), then unit tests
+  for each file's remaining gaps. Unit tests first stays the default.
+- The skills report what they can't test instead of retrying it: a test that fails because the
+  code looks wrong is reported as a possible bug, never made to pass by changing its assertion,
+  and methods that need SQL Server (stored procedures, raw SQL) are listed with the reason.
+- The integration template covers models SQLite can't create: schemas folded into table names
+  when two schemas share a table name (`table "client" already exists`), then
+  `UseInMemoryDatabase`, then reporting the class. It also covers controllers without
+  `WebApplicationFactory`, through `ActivatorUtilities`.
 - `describe_test_target` returns `testFiles` per class: the unit and integration test file to
   append to (`existing`) or create (`fileName`), following the suffix the repository already
   uses. The skills write tests only to that file, one per class, and never to grouped files
