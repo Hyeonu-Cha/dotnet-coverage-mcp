@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-04
+
+### Added
+- `improve-test-coverage` takes `testStrategy: integration-first`: each batch gets integration
+  tests first (real services, SQLite in-memory, only external services mocked), then unit tests
+  for each file's remaining gaps. Unit tests first stays the default.
+- The skills report what they can't test instead of retrying it: a test that fails because the
+  code looks wrong is reported as a possible bug, never made to pass by changing its assertion,
+  and methods that need SQL Server (stored procedures, raw SQL) are listed with the reason.
+- The integration template covers models SQLite can't create: schemas folded into table names
+  when two schemas share a table name (`table "customer" already exists`), then
+  `UseInMemoryDatabase`, then reporting the class. It also covers controllers without
+  `WebApplicationFactory`, through `ActivatorUtilities`.
+- `describe_test_target` returns `testFiles` per class: the unit and integration test file to
+  append to (`existing`) or create (`fileName`), following the suffix the repository already
+  uses. The skills write tests only to that file, one per class, and never to grouped files
+  such as `*GapTests.cs`.
+
 ### Changed
 - A new unit test file is named `{Class}UnitTests.cs` when the repository has no test files yet,
   or when its files use `Tests` and `UnitTests` equally often; it was `{Class}Tests.cs`. A
@@ -24,22 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The template, the agent and `scaffold-test-files` used EF Core's `UseInMemoryDatabase`, which
   ignores constraints and transactions, while `describe_test_target` recommended SQLite
   in-memory. All now use SQLite in-memory.
-
-### Added
-- `improve-test-coverage` takes `testStrategy: integration-first`: each batch gets integration
-  tests first (real services, SQLite in-memory, only external services mocked), then unit tests
-  for each file's remaining gaps. Unit tests first stays the default.
-- The skills report what they can't test instead of retrying it: a test that fails because the
-  code looks wrong is reported as a possible bug, never made to pass by changing its assertion,
-  and methods that need SQL Server (stored procedures, raw SQL) are listed with the reason.
-- The integration template covers models SQLite can't create: schemas folded into table names
-  when two schemas share a table name (`table "customer" already exists`), then
-  `UseInMemoryDatabase`, then reporting the class. It also covers controllers without
-  `WebApplicationFactory`, through `ActivatorUtilities`.
-- `describe_test_target` returns `testFiles` per class: the unit and integration test file to
-  append to (`existing`) or create (`fileName`), following the suffix the repository already
-  uses. The skills write tests only to that file, one per class, and never to grouped files
-  such as `*GapTests.cs`.
 
 ## [2.1.0] - 2026-11-20
 
@@ -628,7 +630,8 @@ Highlights:
   (`COVERAGE_MCP_DOTNET_TEST_TIMEOUT_MS` overrides).
 - Atomic writes for state files and inserted test code.
 
-[Unreleased]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.0.7...v2.1.0
 [2.0.7]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.0.6...v2.0.7
 [2.0.6]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.0.5...v2.0.6
