@@ -112,6 +112,10 @@ Bring every file in src/Orders to 80% line and branch coverage. The tests are in
 Which methods in OrderService.cs have no tests yet?
 ```
 
+```
+Bring src/Orders to 80% coverage, integration tests first, then unit tests for what's left. The tests are in tests/Orders.Tests.
+```
+
 The agent then works in a loop:
 
 1. **Discover**: `get_source_files` on a folder or `.csproj` lists the files to cover, grouped into batches.
@@ -123,6 +127,55 @@ The agent then works in a loop:
 7. **Clean up**: `cleanup_session` removes `TestResults-mcp/` (or `TestResults-{hash}/`) and the state files. Nothing is deleted until it is called.
 
 This keeps `dotnet test` runs, the slowest step, to a minimum while tracking progress per file.
+
+### Unit tests first, or integration tests first
+
+With the [plugin](#plugin-skills-and-agent)'s `improve-test-coverage` skill, you choose which kind of test comes first. Unit tests first is the default; ask for integration-first to change it.
+
+| | Unit-first (default) | Integration-first (when asked) |
+|---|---|---|
+| First | Unit tests, with every dependency mocked | Integration tests: your classes run together for real, EF Core on SQLite in-memory, only external services (HTTP APIs, storage, email) mocked |
+| Then | Integration tests only for classes that need them (a `DbContext` dependency, a hosted service) | Unit tests for the gaps the integration tests didn't reach, usually error and catch branches |
+
+Ask for it in plain words, as in the last example under [Get started](#get-started).
+
+Either way, each class gets its own test files: `OrderServiceUnitTests.cs` and `OrderServiceIntegrationTests.cs`, or the suffix your test project already uses. Tests for different classes never go into one combined file, and each file sets up its own mocks.
+
+<details>
+<summary>How integration-first tests are built</summary>
+
+- **Services and repositories** come from a `ServiceCollection`: the app's own `AddXxx()` registrations, with external services replaced by mocks.
+- **Controllers** are created from that same `ServiceCollection`, without starting the app. When the app's host starts in tests, `WebApplicationFactory<Program>` also covers routing, model binding and authentication.
+- **The database** is SQLite in-memory: a new, empty database per test, created from your EF Core model and gone when the test ends. No SQL Server, Docker or files. When the model doesn't build on SQLite:
+  1. If two schemas share a table name, schemas are folded into table names in the test project only.
+  2. Otherwise, `UseInMemoryDatabase` is used.
+  3. If that fails too, the class is reported and skipped.
+- **Tests that save data** check the response, then read the database again to confirm what was saved.
+
+</details>
+
+<details>
+<summary>Requires</summary>
+
+| For | Needs | Added by the agent if missing |
+|---|---|---|
+| Choosing the strategy | The plugin's `improve-test-coverage` skill (Claude Code). With the MCP server alone the tools still work, but no skill sets the order: say which tests you want first. | No |
+| Mocking | Moq, NSubstitute or FakeItEasy in the test project, whichever it already uses | Yes |
+| A `DbContext` | `Microsoft.EntityFrameworkCore.Sqlite` in the test project | Yes |
+| Controllers through `WebApplicationFactory` | `Microsoft.AspNetCore.Mvc.Testing`, and an app whose host starts in tests | The package yes; host startup no (the agent falls back to creating controllers directly) |
+
+</details>
+
+### What the agent reports instead of testing
+
+The agent writes test files only and never changes your production code. Some things no test can fix, so it lists them in its final report instead of retrying:
+
+| Reported | Why | Example |
+|---|---|---|
+| **Possible bugs** | A test failed because the code does something its name or callers don't imply. The agent doesn't change the test to match, which would lock the bug in. | `OrderController.Get: returns 500 for an unknown id instead of 404` |
+| **Methods that need SQL Server** | Stored procedures and raw SQL don't run on SQLite. | `OrderRepository.GetMonthlyTotalsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server` |
+| **Excluded files** | Not test targets: entry points, DI registration, generated code, data-only models. | `Program.cs` |
+| **Files not in the report** | The test project doesn't reference their project, so no test can cover them. | |
 
 ## Tools
 
@@ -354,7 +407,7 @@ The `plugin/` folder holds Claude Code skills and an agent for guided coverage w
 
 | Skill / agent | For |
 |---|---|
-| `improve-test-coverage` | The full loop: run, find gaps, write tests, repeat until every file reaches 80%. |
+| `improve-test-coverage` | The full loop: run, find gaps, write tests, repeat until every file reaches 80%. Unit tests first by default, or integration tests first with `testStrategy: integration-first`. |
 | `analyze-coverage-gaps` | Find uncovered branches and compare diffs. |
 | `run-coverage` | Run tests and view the coverage report. |
 | `scaffold-test-files` | Create test folders and files that mirror the source structure. |

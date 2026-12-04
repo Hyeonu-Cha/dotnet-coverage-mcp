@@ -26,7 +26,26 @@ Autonomously run tests, identify coverage gaps, write targeted unit tests, and r
 | `filter` | No | Test filter. Omit to run every test (the usual choice for batch/folder/project scope), or pass a namespace or class name to narrow the run |
 | `lineBudget` | No | Max total lines per batch (default: 300). Small files get grouped, large files run solo |
 | `workingDir` | No | Working directory; defaults to project directory |
+| `testStrategy` | No | `unit-first` (default) or `integration-first`. See [Test strategy](#test-strategy) |
 | `includeClass` | No | Do NOT pass this in the iterative workflow. It scopes coverage to a single class and would skew batch-level numbers. Only used by `run-coverage` for single-class reports. |
+
+## Test strategy
+
+- **`unit-first`** (default): unit tests with every injected dependency mocked (`scaffold-test-files` → `references/unit.md`). Classes that `describe_test_target` marks `integration` (a `DbContext` dependency, a hosted service) get integration tests.
+- **`integration-first`**: for each batch,
+  1. Write integration tests first, to `testFiles.integration`: the class and your own classes it calls run for real (registered through the app's `AddXxx()` extensions), EF Core runs on SQLite in-memory, and only external services are mocked (`references/integration.md`). Controllers are created with `ActivatorUtilities.CreateInstance<TController>(scope.ServiceProvider)`, or through `WebApplicationFactory<Program>` when the app's host starts in tests.
+  2. Run coverage and get the gaps (Steps 1–2). Files the integration tests already brought to 80% are done.
+  3. Close each remaining file's gaps with unit tests (Step 4), mostly error and catch branches the integration tests can't reach.
+
+Either way, each test file owns its setup and mocks: no shared factory or base class. The one shared helper allowed is a test authentication handler, when controllers need an authenticated user.
+
+## Rules for every test
+
+- **Never edit production code.** Only test files are written.
+- **A failing test whose code looks wrong:** when the test expects what the method's name, docs or callers imply and the code does something else (a 500 where a missing record should give 404, `.Min()` throwing on an empty list), do not change the assertion to match the code. Remove the test, mark the method blocked as `possible bug: <one line>`, and list it in the final report.
+- **An error that mentions SQLite** (`SQLite Error 1: ...`, `SQLite does not support ...`) is a limit of the test database, not a test bug: do not retry. Take the next step of the database fallback in `references/integration.md`, or mark the method blocked.
+- **Methods that need SQL Server** (stored procedures or raw SQL through `SqlConnection`/`SqlCommand`, `FromSqlRaw`, `ExecuteSqlRaw`, `SqlQuery`): do not write tests for them. List each in the final report with the reason, e.g. `OrderRepository.GetMonthlyTotalsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server`.
+- **Methods that write to the database:** assert the response, then read the database through a new scope (or `AsNoTracking()`) and assert what was saved. Reading through the same context returns its tracked objects and hides a missing `SaveChanges`.
 
 ## Workflow
 
@@ -57,7 +76,7 @@ Example response:
 ### Step 0.5: Per-batch setup (repeat for each batch)
 For each file in the current batch:
 1. Call `describe_test_target` on the source file: constructor dependencies with how to provide each (mock, `NullLogger`, `Options.Create`, real instance for sealed/concrete classes, SQLite for a `DbContext`), the methods with their decision points, calls a test can't control, the suggested test type, and any existing test file. Read the source itself only for the methods `get_coverage_gaps` points at
-2. Write the class's tests to `testFiles.unit.existing` (or `testFiles.integration.existing`); if it is not set, use `scaffold-test-files` to create `testFiles.unit.fileName`. Never put tests for several classes in one new file (`*GapTests.cs`)
+2. Write the class's tests to `testFiles.unit.existing` (or `testFiles.integration.existing`); if it is not set, use `scaffold-test-files` to create `testFiles.unit.fileName` (with `integration-first`, `testFiles.integration.fileName` first). Never put tests for several classes in one new file (`*GapTests.cs`)
 3. Call `get_test_environment` once for the test project and write every test in that stack: its `conventions` give the exact attributes for tests, data-driven cases, setup and teardown, and `mocking` / `assertions` name the libraries to use. Read its `warnings` (e.g. no coverage collector) before the first run
 4. Verify the test file has per-test setup in that framework's style (xUnit: constructor; NUnit: `[SetUp]`; MSTest: `[TestInitialize]`); add one if missing using `append_test_code`
 
@@ -80,7 +99,7 @@ Skip methods you marked as blocked (failed 3 times with no improvement). `get_fi
 Each uncovered branch is a source line with its uncovered conditions, e.g. `condition 23 (jump, 50% covered)`: the `if`/`?:`/`&&` on that line only ever went one way, so write a test for the other outcome. `0% covered` means neither outcome ran (usually the line itself never executed). Read that line in the source to see which input takes the missing path.
 
 ### Step 4: Write targeted tests for the batch
-For each uncovered branch, write a focused unit test using `append_test_code`:
+With `integration-first`, the first pass of each batch writes integration tests (see [Test strategy](#test-strategy)); this step then closes what is left. For each uncovered branch, write a focused unit test using `append_test_code`:
 - Target one specific branch condition per test
 - Max 1–3 assertions per test
 - Use the framework's data-driven attribute for data variations (xUnit `[Theory]` + `[InlineData]`, NUnit `[TestCase]`, MSTest `[DataRow]`), and separate test methods for different mock setups
@@ -106,7 +125,7 @@ If `run_tests_with_coverage` returns a build error after writing tests:
 ### Step 4.6: Handle failing tests
 If `run_tests_with_coverage` returns `errorType: "testsFailed"`, the build succeeded but a test assertion failed:
 1. Read `failures` — each entry has the test name, assertion message, and the top frames of the stack in your code
-2. Fix the test (usually a wrong expectation or mock setup) with Edit; do not delete it just to make the run pass
+2. Fix the test (usually a wrong expectation, mock setup or missing seed data) with Edit; do not delete it just to make the run pass. For an integration test, the top frame in your code shows which layer broke. If the code itself looks wrong, or the error mentions SQLite, follow [Rules for every test](#rules-for-every-test) instead
 3. The response still carries `coberturaXmlPath`: coverage from the passing tests is valid, so `get_coverage_gaps` works before re-running
 
 If it returns `errorType: "noTestsMatched"`, the `filter` selected nothing. Omit it to run every test, or use a shorter name.
@@ -122,7 +141,7 @@ Call `get_coverage_gaps` again for the batch, and `get_coverage_diff` to see met
 ### Step 6: Repeat or advance
 - **If `filesRemaining` > 0** → return to Step 3 with the new gaps
 - **If all files in batch are done OR 3 cycles with no improvement** → move to next batch
-- **If all batches complete** → report final coverage summary, including how many files were excluded and why (by kind), then go to Step 7
+- **If all batches complete** → report final coverage summary, including how many files were excluded and why (by kind), each method blocked as a `possible bug`, and each method skipped because it needs SQL Server, with its reason. Then go to Step 7
 
 ### Step 7: Clean up
 Call `cleanup_session` with the project's `workingDir`, plus the same `sessionId` you passed to `run_tests_with_coverage` if you used one. It removes the `TestResults-mcp/` (or `TestResults-{hash}/`) folder and the session state; nothing else deletes them.
@@ -134,6 +153,8 @@ Call `cleanup_session` with the project's `workingDir`, plus the same `sessionId
 | All files in batch at ≥ 80% line AND branch | Batch done — move to next batch |
 | No improvement for 3 consecutive cycles in a batch | Batch plateau — move to next batch |
 | Method fails 3 times with no gain | Mark as blocked, skip in future cycles |
+| Test fails because the code looks wrong | Mark as blocked (`possible bug`), report it |
+| Method needs SQL Server | Skip it, report it with the reason |
 | All batches processed | Session complete — report final state, then `cleanup_session` |
 
 ## Performance Notes

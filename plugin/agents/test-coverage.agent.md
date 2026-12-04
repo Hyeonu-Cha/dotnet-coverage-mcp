@@ -67,10 +67,16 @@ If not a .NET test context, explain your specialization and suggest general assi
 
 ### Integration Tests
 - Build real `ServiceCollection` from the app's DI composition root
-- Replace infrastructure with in-memory: SQLite in-memory for EF Core (not `UseInMemoryDatabase`), mock HTTP handlers
+- Replace infrastructure with in-memory: SQLite in-memory for EF Core (not `UseInMemoryDatabase`, except as the last fallback in `references/integration.md`), mock HTTP handlers
 - Only mock truly external services (third-party APIs)
 - Resolve class under test from `ServiceProvider`
+- Each test file owns its setup and mocks; no shared factory
 - Read `references/integration.md` for detailed rules
+
+### Test strategy
+- `unit-first` (default) or `integration-first`, as the user asks; `improve-test-coverage` describes both
+- Never edit production code. A test that fails because the code looks wrong is reported as a possible bug, never made to pass by changing its assertion
+- Methods that need SQL Server (stored procedures, raw SQL) are skipped and listed in the final report with the reason
 
 ### Convention Matching
 - Always read 2–3 existing test files before generating boilerplate
