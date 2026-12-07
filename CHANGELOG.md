@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The skills no longer edit tests that were failing before they started. Every test in the
+  project runs, so failures can come from files outside the target: a baseline run before any
+  test is written marks them as pre-existing, and they are left alone and listed in the final
+  report. A test that passed in the baseline and fails later is treated as broken by the new
+  tests, which are fixed instead. The skills stop if the baseline doesn't build or crashes.
+
 ## [2.2.0] - 2026-12-04
 
 ### Added

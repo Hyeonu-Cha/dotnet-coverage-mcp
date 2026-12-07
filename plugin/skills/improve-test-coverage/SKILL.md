@@ -42,6 +42,9 @@ Either way, each test file owns its setup and mocks: no shared factory or base c
 ## Rules for every test
 
 - **Never edit production code.** Only test files are written.
+- **Only fix tests you wrote in this session.** Every test runs, not just the target's, so `failures` can list tests from any file in the test project. Never edit, remove or retry a test you did not write, whatever file it is in:
+  - It failed in the baseline (Step 0): it is pre-existing. List it in the final report as `failing before this session`. Coverage from the passing tests is still valid.
+  - It passed in the baseline and fails now: your new tests probably broke it through shared state (a static field, a singleton, a shared database file or connection), or it is flaky. Find which of your tests interferes and fix or remove that one. If none does, list it as `flaky or broken by new tests`.
 - **A failing test whose code looks wrong:** when the test expects what the method's name, docs or callers imply and the code does something else (a 500 where a missing record should give 404, `.Min()` throwing on an empty list), do not change the assertion to match the code. Remove the test, mark the method blocked as `possible bug: <one line>`, and list it in the final report.
 - **An error that mentions SQLite** (`SQLite Error 1: ...`, `SQLite does not support ...`) is a limit of the test database, not a test bug: do not retry. Take the next step of the database fallback in `references/integration.md`, or mark the method blocked.
 - **Methods that need SQL Server** (stored procedures or raw SQL through `SqlConnection`/`SqlCommand`, `FromSqlRaw`, `ExecuteSqlRaw`, `SqlQuery`): do not write tests for them. List each in the final report with the reason, e.g. `OrderRepository.GetMonthlyTotalsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server`.
@@ -72,6 +75,8 @@ Example response:
   "excludedByKind": {"entryPoint": 1, "model": 2}
 }
 ```
+
+2. Before writing any test, call `run_tests_with_coverage` once with no filter: the baseline. Note which tests are in its `failures`: they are pre-existing (see [Rules](#rules-for-every-test)). If it returns a build error or `errorType: "testRunAborted"`, stop and tell the user what failed: no coverage can be measured until it is fixed, and fixing code you did not write is not this task
 
 ### Step 0.5: Per-batch setup (repeat for each batch)
 For each file in the current batch:
@@ -125,14 +130,14 @@ If `run_tests_with_coverage` returns a build error after writing tests:
 ### Step 4.6: Handle failing tests
 If `run_tests_with_coverage` returns `errorType: "testsFailed"`, the build succeeded but a test assertion failed:
 1. Read `failures` — each entry has the test name, assertion message, and the top frames of the stack in your code
-2. Fix the test (usually a wrong expectation, mock setup or missing seed data) with Edit; do not delete it just to make the run pass. For an integration test, the top frame in your code shows which layer broke. If the code itself looks wrong, or the error mentions SQLite, follow [Rules for every test](#rules-for-every-test) instead
+2. Never edit a test you did not write; [Rules](#rules-for-every-test) says what to do with it. Fix each test you wrote (usually a wrong expectation, mock setup or missing seed data) with Edit; do not delete it just to make the run pass. For an integration test, the top frame in your code shows which layer broke. If the code itself looks wrong, or the error mentions SQLite, follow [Rules for every test](#rules-for-every-test) instead
 3. The response still carries `coberturaXmlPath`: coverage from the passing tests is valid, so `get_coverage_gaps` works before re-running
 
 If it returns `errorType: "noTestsMatched"`, the `filter` selected nothing. Omit it to run every test, or use a shorter name.
 
 If it returns `errorType: "projectBusy"`, another build, IDE or test host held the project's output files. Your tests are not the cause; run again without changing anything.
 
-If it returns `errorType: "testRunAborted"`, a test crashed or hung the test host and the run stopped part-way. `crash` shows where (the message and frames in your code); without it, the cause is among `unfinishedTests`, which can also list tests that were merely running in parallel. Fix that test, usually one you just wrote (an unbounded recursion, a wait that never ends, `Environment.Exit`), and run again. The run's coverage is incomplete, so do not call `get_coverage_gaps` until a run completes.
+If it returns `errorType: "testRunAborted"`, a test crashed or hung the test host and the run stopped part-way. `crash` shows where (the message and frames in your code); without it, the cause is among `unfinishedTests`, which can also list tests that were merely running in parallel. If that test is one you wrote (an unbounded recursion, a wait that never ends, `Environment.Exit`), fix it and run again; otherwise stop and tell the user, as for the baseline. The run's coverage is incomplete, so do not call `get_coverage_gaps` until a run completes.
 
 ### Step 5: Re-run and check batch-level progress
 Call `run_tests_with_coverage` **once** with the same broad filter.
@@ -141,7 +146,7 @@ Call `get_coverage_gaps` again for the batch, and `get_coverage_diff` to see met
 ### Step 6: Repeat or advance
 - **If `filesRemaining` > 0** → return to Step 3 with the new gaps
 - **If all files in batch are done OR 3 cycles with no improvement** → move to next batch
-- **If all batches complete** → report final coverage summary, including how many files were excluded and why (by kind), each method blocked as a `possible bug`, and each method skipped because it needs SQL Server, with its reason. Then go to Step 7
+- **If all batches complete** → report final coverage summary, including how many files were excluded and why (by kind), each method blocked as a `possible bug`, each test `failing before this session` or `flaky or broken by new tests`, and each method skipped because it needs SQL Server, with its reason. Then go to Step 7
 
 ### Step 7: Clean up
 Call `cleanup_session` with the project's `workingDir`, plus the same `sessionId` you passed to `run_tests_with_coverage` if you used one. It removes the `TestResults-mcp/` (or `TestResults-{hash}/`) folder and the session state; nothing else deletes them.
@@ -155,6 +160,9 @@ Call `cleanup_session` with the project's `workingDir`, plus the same `sessionId
 | Method fails 3 times with no gain | Mark as blocked, skip in future cycles |
 | Test fails because the code looks wrong | Mark as blocked (`possible bug`), report it |
 | Method needs SQL Server | Skip it, report it with the reason |
+| Test you did not write fails, and failed in the baseline | Leave it, report it as `failing before this session` |
+| Test you did not write fails, and passed in the baseline | Fix or remove the test of yours that breaks it; else report it as `flaky or broken by new tests` |
+| Baseline does not build, or a test you did not write crashes the run | Stop, tell the user |
 | All batches processed | Session complete — report final state, then `cleanup_session` |
 
 ## Performance Notes

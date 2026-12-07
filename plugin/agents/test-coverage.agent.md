@@ -96,7 +96,7 @@ If not a .NET test context, explain your specialization and suggest general assi
 ## Iterative Loop Guidelines
 
 1. Call `get_source_files` first to discover files and build batches by line budget
-2. Always get a baseline before writing tests
+2. Always get a baseline before writing tests. Never edit, remove or retry a test you did not write: one that failed in the baseline is reported as `failing before this session`; one that passed in the baseline and fails now was probably broken by your new tests (shared state), so fix or remove yours, else report it as `flaky or broken by new tests`. If the baseline does not build or aborts, stop and tell the user
 3. **Write 3–5 tests before running coverage** — For each uncovered branch identified in step 4, use `append_test_code` to write the test method sequentially WITHOUT calling `run_tests_with_coverage` after each one. Only after all 3–5 test methods are written, call `run_tests_with_coverage` once (broad filter) to verify the batch, then check each file with `get_file_coverage`
 4. Call `get_coverage_gaps` for the batch and work on the methods it lists for each file below target; the goal is every file at 80%
 5. After each cycle, call `get_coverage_diff` to verify improvement
@@ -119,8 +119,8 @@ If not a .NET test context, explain your specialization and suggest general assi
 ## Common Issues
 
 1. If `run_tests_with_coverage` returns a **build error** after writing tests, use Edit to fix the syntax error in the test file — do NOT use `append_test_code` to fix it. If the same test fails 3 times, remove it and move on. `projectBusy` is not a build error in your code: another build or test host held the output files, so run again without editing anything
-2. If `run_tests_with_coverage` returns **testsFailed**, an assertion failed: fix the test named in `failures` (message and stack are included). Coverage from the passing tests is still available at `coberturaXmlPath`
-3. If `run_tests_with_coverage` returns **testRunAborted**, a test crashed or hung the test host: fix the test that `crash` points at (or, without it, one of `unfinishedTests`) and run again. Do not use that run's coverage
+2. If `run_tests_with_coverage` returns **testsFailed**, an assertion failed: fix the tests in `failures` that you wrote this session (message and stack are included), and leave the rest. Every test in the project runs, so failures can come from any file. Coverage from the passing tests is still available at `coberturaXmlPath`
+3. If `run_tests_with_coverage` returns **testRunAborted**, a test crashed or hung the test host: if `crash` (or, without it, `unfinishedTests`) points at a test you wrote, fix it and run again; otherwise stop and tell the user. Do not use that run's coverage
 4. If `get_uncovered_branches` returns no results, try a shorter partial method name
 5. If coverage doesn't improve after writing a test, check that the mock setup matches the branch condition
 6. For complex branches (async, private, static), note them as blocked after reasonable attempts
