@@ -176,6 +176,7 @@ The agent writes test files only and never changes your production code. Some th
 | **Methods that need SQL Server** | Stored procedures and raw SQL don't run on SQLite. | `OrderRepository.GetMonthlyTotalsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server` |
 | **Excluded files** | Not test targets: entry points, DI registration, generated code, data-only models. | `Program.cs` |
 | **Files not in the report** | The test project doesn't reference their project, so no test can cover them. | |
+| **Your failing tests** | Every test in the project runs, so failures can come from any file. The agent only fixes tests it wrote; yours are listed, never edited or removed. It stops if the tests don't build or crash before it starts. | `failing before this session`, or `flaky or broken by new tests` when one passed before its tests were added |
 
 ## Tools
 
