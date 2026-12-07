@@ -217,4 +217,17 @@ public class PathGuardTests : IDisposable
         CreateGuardWithRoot(_tempRoot).AllowedRoot.Should().NotBeNull();
         CreateGuardWithRoot(null).AllowedRoot.Should().BeNull();
     }
+
+    [Fact]
+    public void IsWithinAllowedRoot_UncPathUnderLocalRoot_RejectedWithoutContactingTheHost()
+    {
+        // Resolving \\host\share before the root check opened an SMB connection to the host,
+        // sending the user's Windows credentials to it.
+        if (!OperatingSystem.IsWindows()) return;
+        var guard = CreateGuardWithRoot(_tempRoot);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        guard.IsWithinAllowedRoot(@"\\attacker.invalid\share\file.cs").Should().BeFalse();
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
 }

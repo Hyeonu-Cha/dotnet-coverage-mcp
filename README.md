@@ -303,7 +303,7 @@ Compare current Cobertura XML against the baseline. Shows method-level changes i
 
 ### `append_test_code`
 
-Insert or append C# test code into a test file. Rejects code that is not valid C# member syntax with `syntaxError`, and a member the class already declares (same name and parameter types) with `duplicateMember`, leaving the file unchanged; sending exactly the same code again inserts nothing. Supports anchor-based insertion with whitespace-tolerant fallback matching; a fallback insertion that would break a file that compiled is refused with `insertFailed`. The inserted code is laid out like the members around it (indentation, the file's line endings, one blank line between members). Uses atomic writes to prevent file corruption.
+Insert or append C# test code into a test file. Rejects code that is not valid C# member syntax with `syntaxError`, and a member the class already declares (same name and parameter types) with `duplicateMember`, leaving the file unchanged; sending exactly the same code again inserts nothing. A file in a project that is not a test project is refused with `notTestProject`. Supports anchor-based insertion with whitespace-tolerant fallback matching; a fallback insertion that would break a file that compiled is refused with `insertFailed`. The inserted code is laid out like the members around it (indentation, the file's line endings, one blank line between members). Uses atomic writes to prevent file corruption.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

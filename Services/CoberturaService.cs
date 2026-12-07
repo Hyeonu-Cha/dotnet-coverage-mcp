@@ -64,12 +64,14 @@ public record MethodDiff(string Name, double LineBefore, double LineAfter, doubl
 public class CoberturaService : ICoberturaService
 {
     private readonly ILogger<CoberturaService> _logger;
+    private readonly Func<string, bool> _isAllowed;
     // Cap uncovered-branch results so a broad partial method-name match can't balloon the payload.
     private const int MaxUncoveredMethods = 25;
 
-    public CoberturaService(ILogger<CoberturaService> logger)
+    public CoberturaService(ILogger<CoberturaService> logger, IPathGuard? pathGuard = null)
     {
         _logger = logger;
+        _isAllowed = pathGuard == null ? _ => true : pathGuard.IsWithinAllowedRoot;
     }
 
     /// <summary>
@@ -135,7 +137,7 @@ public class CoberturaService : ICoberturaService
             if (exact.Count != 1)
                 throw new AmbiguousFileException(
                     $"'{sourceFileName}' matches {files.Count} files in the coverage report. Pass a longer path to pick one.",
-                    files.Select(f => LocalPath(f, sourceRoots)).ToList());
+                    files.Select(f => LocalPath(f, sourceRoots, _isAllowed)).ToList());
             candidates = candidates.Where(c => string.Equals(NormalizePath(c.File), exact[0], StringComparison.OrdinalIgnoreCase)).ToList();
             files = exact;
         }
@@ -152,7 +154,7 @@ public class CoberturaService : ICoberturaService
             .ToList();
 
         // Report the path that matched, so the caller sees which file the numbers are for.
-        return new FileCoverageResult(LocalPath(files[0], sourceRoots), classes.All(c => c.MeetsTarget), classes);
+        return new FileCoverageResult(LocalPath(files[0], sourceRoots, _isAllowed), classes.All(c => c.MeetsTarget), classes);
     }
 
     internal static string NormalizePath(string path) => path.Trim().Replace('\\', '/').TrimEnd('/');
@@ -163,14 +165,17 @@ public class CoberturaService : ICoberturaService
     /// they were: an agent handing one to describe_test_target got fileNotFound, the name being
     /// resolved against the server's current folder. Joined to the root under which the file
     /// exists, else to the first root; a path that exists here comes back in this OS's form.
+    /// Only paths inside the allowed root are looked up: the report's roots and file names are
+    /// the file's own text, and looking up any path it names would tell the caller whether
+    /// files exist outside the root (and, for a \\host\share root, connect to that host).
     /// </summary>
-    internal static string LocalPath(string file, IReadOnlyList<string> sourceRoots)
+    internal static string LocalPath(string file, IReadOnlyList<string> sourceRoots, Func<string, bool>? isAllowed = null)
     {
         var candidates = IsAbsolute(file) || sourceRoots.Count == 0
             ? [file]
             : sourceRoots.Select(root => $"{root}/{file}").ToList();
         foreach (var candidate in candidates)
-            if (File.Exists(candidate)) return Path.GetFullPath(candidate);
+            if ((isAllowed == null || isAllowed(candidate)) && File.Exists(candidate)) return Path.GetFullPath(candidate);
         return candidates[0];
     }
 

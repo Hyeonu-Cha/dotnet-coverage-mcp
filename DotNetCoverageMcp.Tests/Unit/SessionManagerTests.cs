@@ -312,4 +312,48 @@ public class SessionManagerTests : IDisposable
         File.Exists(Path.Combine(stateDir, $".coverage-state-{keyA}")).Should().BeFalse();
         File.Exists(Path.Combine(stateDir, $".coverage-state-{keyB}")).Should().BeTrue();
     }
+
+    [Fact]
+    public void Cleanup_WithoutSessionId_DeletesOnlyFilesTheToolWrites()
+    {
+        // Regression: the sweep deleted every file in .mcp-coverage older than maxAgeMinutes,
+        // whatever its name; with maxAgeMinutes 0, every file in it.
+        var stateDir = Path.Combine(_tempDir, ".mcp-coverage");
+        Directory.CreateDirectory(stateDir);
+        var staleTemp = Path.Combine(stateDir, $".tmp-{Guid.NewGuid():N}");
+        string[] users = ["notes.txt", ".coverage-state-backup", "id_rsa"];
+        foreach (var f in users.Select(u => Path.Combine(stateDir, u)).Append(staleTemp))
+        {
+            File.WriteAllText(f, "data");
+            File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-200));
+        }
+
+        _sut.Cleanup(_tempDir, null, 0);
+
+        File.Exists(staleTemp).Should().BeFalse();
+        foreach (var u in users)
+            File.Exists(Path.Combine(stateDir, u)).Should().BeTrue(u);
+    }
+
+    [Fact]
+    public void StateDirThatIsALink_IsNeitherWrittenNorCleaned()
+    {
+        // A cloned repository can ship .mcp-coverage as a link to a folder outside the project.
+        var outside = Path.Combine(_tempDir, "outside");
+        var project = Path.Combine(_tempDir, "project");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(project);
+        var victim = Path.Combine(outside, ".coverage-state");
+        File.WriteAllText(victim, "keep");
+        try { Directory.CreateSymbolicLink(Path.Combine(project, ".mcp-coverage"), outside); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; } // no symlink rights
+
+        SessionManager.StateDir(project).Should().BeNull();
+        _sut.SaveCoverageState(project, Path.Combine(project, "coverage.xml"), null);
+        _sut.Cleanup(project, null, 0);
+        _sut.Cleanup(project, "agentA", 0);
+
+        File.ReadAllText(victim).Should().Be("keep");
+        _fileService.Verify(f => f.AtomicWriteFile(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
 }

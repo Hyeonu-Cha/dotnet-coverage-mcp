@@ -297,7 +297,7 @@ public class CoverageTools
     // --- 4. AppendTestCode ---
 
     [McpServerTool(Title = "Append test code", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Insert C# code into a test file via Roslyn AST (string fallback). By default the code goes into the file's test class (the last top-level class with test attributes); pass `targetClass` or `insertAfterAnchor` to choose. Code that is not valid C# member syntax is rejected with `syntaxError`, and a member the class already declares (same name and parameter types) with `duplicateMember`; either way the file is left unchanged. Sending exactly the same code again inserts nothing.")]
+    [Description("Insert C# code into a test file via Roslyn AST (string fallback). By default the code goes into the file's test class (the last top-level class with test attributes); pass `targetClass` or `insertAfterAnchor` to choose. Code that is not valid C# member syntax is rejected with `syntaxError`, and a member the class already declares (same name and parameter types) with `duplicateMember`; either way the file is left unchanged. Sending exactly the same code again inserts nothing. A file in a project that references no test framework and is not named as a test project is refused with `notTestProject`.")]
     public async Task<string> AppendTestCode(
         [Description("Absolute path to the target .cs test file. Must already exist; the file is rewritten atomically.")]
         string testFilePath,
@@ -319,6 +319,14 @@ public class CoverageTools
 
         if (!File.Exists(testFilePath))
             return JsonHelper.Error("fileNotFound", $"Test file not found: {testFilePath}");
+
+        // The skills say never to edit production code; this makes it a check. Only a file in a
+        // project known not to be a test project is refused: a .cs file with no project above it
+        // is compiled into nothing.
+        if (new ProjectOwnerLookup().OwningProject(Path.GetFullPath(testFilePath)) is { } project && !IsTestProject(project))
+            return JsonHelper.Error("notTestProject",
+                $"{testFilePath} belongs to {Path.GetFileName(project)}, which is not a test project: it references no " +
+                "xUnit, NUnit or MSTest package. append_test_code writes only to test projects.");
 
         try
         {
@@ -389,7 +397,9 @@ public class CoverageTools
         try { _pathGuard.Validate(workingDir, nameof(workingDir)); }
         catch (UnauthorizedAccessException ex) { return JsonHelper.Error("pathNotAllowed", ex.Message); }
 
-        var stateDir = Path.Combine(workingDir, ".mcp-coverage");
+        if (SessionManager.StateDir(workingDir) is not { } stateDir)
+            return JsonHelper.Error("pathNotAllowed",
+                $"{Path.Combine(workingDir, SessionManager.StateDirName)} is a symlink or junction; the baseline is not written through it. Delete it, or pass another workingDir.");
         Directory.CreateDirectory(stateDir);
         var suffix = _sessionManager.ComputeSuffix(sessionId);
         var prevPath = Path.Combine(stateDir, $".coverage-prev{suffix}.xml");
@@ -798,6 +808,18 @@ public class CoverageTools
     /// Finds the .csproj that owns a source file (the nearest one walking up its folders),
     /// with per-directory caching since a scope's files share folders.
     /// </summary>
+    // The .csproj text first. A project whose test packages come from a Directory.Build.props
+    // has none of them in its own text: its name, or the packages restore resolved for it
+    // (obj/project.assets.json), still show it is one.
+    private static bool IsTestProject(string csprojPath)
+    {
+        if (SourceFileClassifier.IsTestProject(csprojPath)
+            || Path.GetFileNameWithoutExtension(csprojPath).Contains("Test", StringComparison.OrdinalIgnoreCase))
+            return true;
+        try { return TestEnvironmentDetector.Detect(csprojPath).Framework != null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException) { return false; }
+    }
+
     private sealed class ProjectOwnerLookup
     {
         private readonly ConcurrentDictionary<string, string?> _projectByDir = new(StringComparer.OrdinalIgnoreCase);

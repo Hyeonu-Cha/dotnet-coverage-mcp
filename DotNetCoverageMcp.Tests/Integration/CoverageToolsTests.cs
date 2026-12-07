@@ -715,10 +715,44 @@ public class CoverageToolsTests : IDisposable
 
     // AppendTestCode now requires a .cs target, so these tests need a real .cs file on disk
     // (not the .tmp file that Path.GetTempFileName creates).
-    private static string CreateTempCsFile()
+    // In a test project of its own: append_test_code refuses a file whose project is not one,
+    // and a temp folder can sit below any stray .csproj (this class writes one into it).
+    private string CreateTempCsFile()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"append-{Guid.NewGuid():N}.cs");
+        var dir = Directory.CreateDirectory(Path.Combine(_workDir, "Append.Tests")).FullName;
+        File.WriteAllText(Path.Combine(dir, "Append.Tests.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var path = Path.Combine(dir, $"append-{Guid.NewGuid():N}.cs");
         File.WriteAllText(path, "class C { }");
         return path;
+    }
+
+    [Theory]
+    [InlineData("App.csproj", "", false)]
+    [InlineData("Specs.csproj", "<ItemGroup><PackageReference Include=\"xunit\" Version=\"2.9.3\" /></ItemGroup>", true)]
+    // Test packages that come from a Directory.Build.props are not in the project's own text.
+    [InlineData("Orders.Tests.csproj", "", true)]
+    public async Task AppendTestCode_WritesOnlyToTestProjects(string projectName, string items, bool allowed)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"append-proj-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "Sub"));
+        File.WriteAllText(Path.Combine(dir, projectName), $"<Project Sdk=\"Microsoft.NET.Sdk\">{items}</Project>");
+        var file = Path.Combine(dir, "Sub", "Service.cs");
+        File.WriteAllText(file, "public class Service { }");
+        _codeInserter.Setup(c => c.InsertCodeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync(new InsertionResult(InsertionMethod.RoslynAst, "class C { }"));
+        try
+        {
+            var result = await _sut.AppendTestCode(file, "public void T() { }");
+
+            if (allowed)
+                result.Should().NotContain("notTestProject");
+            else
+            {
+                AssertError(result, "notTestProject");
+                _codeInserter.Verify(c => c.InsertCodeAsync(
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

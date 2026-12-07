@@ -27,6 +27,27 @@ public class SessionManager : ISessionManager
         _logger = logger;
     }
 
+    public const string StateDirName = ".mcp-coverage";
+
+    /// <summary>
+    /// workingDir/.mcp-coverage, or null when that folder is a symlink or junction. A cloned
+    /// repository can ship one pointing anywhere, and the state files written there and the
+    /// cleanup's deletes would then land outside the project, past the allowed root.
+    /// </summary>
+    public static string? StateDir(string workingDir)
+    {
+        var dir = Path.Combine(workingDir, StateDirName);
+        try { return new DirectoryInfo(dir).LinkTarget == null ? dir : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // The files this tool writes in .mcp-coverage: the state and baseline, their -<key>
+    // session variants, and the .tmp-<guid> an interrupted atomic write leaves. Cleanup
+    // deletes only these; anything else in the folder is not ours.
+    private static readonly Regex OwnedStateFile = new(
+        @"^\.(?:coverage-state(?:-[0-9a-f]{8})?|coverage-prev(?:-[0-9a-f]{8})?\.xml|tmp-[0-9a-f]{32})$",
+        RegexOptions.Compiled);
+
     public string ComputeKey(string input)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
@@ -104,7 +125,11 @@ public class SessionManager : ISessionManager
     // happened to equal the filter text; cleanup never removed it, so they piled up.
     public void SaveCoverageState(string workingDir, string xmlPath, string? sessionId)
     {
-        var stateDir = Path.Combine(workingDir, ".mcp-coverage");
+        if (StateDir(workingDir) is not { } stateDir)
+        {
+            _logger.LogWarning("Not saving coverage state: {Dir} is a symlink or junction.", Path.Combine(workingDir, StateDirName));
+            return;
+        }
         Directory.CreateDirectory(stateDir);
 
         if (sessionId != null)
@@ -131,8 +156,7 @@ public class SessionManager : ISessionManager
         {
             var key = ComputeKey(sessionId);
 
-            var stateDir = Path.Combine(workingDir, ".mcp-coverage");
-            if (Directory.Exists(stateDir))
+            if (StateDir(workingDir) is { } stateDir && Directory.Exists(stateDir))
             {
                 string[] stateFiles = [$".coverage-state-{key}", $".coverage-prev-{key}.xml"];
                 foreach (var name in stateFiles)
@@ -167,14 +191,14 @@ public class SessionManager : ISessionManager
             // to the caller that omits sessionId, so they go whatever their age: otherwise the
             // cleanup an agent runs when it finishes left its own fresh run behind. Other sessions'
             // artifacts still go only once they are older than maxAgeMinutes.
-            var stateDir = Path.Combine(workingDir, ".mcp-coverage");
-            if (Directory.Exists(stateDir))
+            if (StateDir(workingDir) is { } stateDir && Directory.Exists(stateDir))
             {
                 var cutoff = DateTime.UtcNow.AddMinutes(-maxAgeMinutes);
                 foreach (var file in Directory.GetFiles(stateDir))
                 {
                     try
                     {
+                        if (!OwnedStateFile.IsMatch(Path.GetFileName(file))) continue;
                         if (Path.GetFileName(file) is ".coverage-state" or ".coverage-prev.xml"
                             || File.GetLastWriteTimeUtc(file) < cutoff)
                         {
