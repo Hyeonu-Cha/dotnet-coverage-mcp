@@ -36,7 +36,7 @@ The package version is injected from the git tag via `-p:Version=` in the releas
 The workflow runs four jobs, and nothing is done by hand:
 
 1. `build`, with a read-only token: builds, tests and packs, and writes a CycloneDX SBOM.
-2. `publish`: attests the package's build provenance and SBOM (see [SECURITY.md](SECURITY.md#verifying-a-release)), pushes the package to NuGet, and creates a GitHub Release with the `.nupkg`, the SBOM and auto-generated notes. It runs nothing but those steps on the files `build` made, since it holds the rights to publish.
+2. `publish`: attests the package's build provenance and SBOM (see [SECURITY.md](SECURITY.md#verifying-a-release)), pushes the package to NuGet, and creates a GitHub Release with the `.nupkg` and the SBOM. Its notes are the version's `CHANGELOG.md` section, followed by the generated list of pull requests; `build` stops before building if that section is missing or empty. It runs nothing but those steps on the files `build` made, since it holds the rights to publish.
 3. `verify-nuget`: waits for NuGet to index the version (usually 5–20 minutes), installs it from nuget.org and runs the smoke test on it, without publishing rights.
 4. `mcp-registry`: publishes `server.json` to the [official MCP registry](https://registry.modelcontextprotocol.io), logging in with the workflow's GitHub OIDC token.
 

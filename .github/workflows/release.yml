@@ -62,6 +62,22 @@ jobs:
           jq -e --arg v "$VERSION" '.version == $v and .packages[0].version == $v' server.json
           jq -e --arg v "$VERSION" '.version == $v' plugin/plugin.json
 
+      # The GitHub Release shows this version's CHANGELOG section, the notes written for users;
+      # the generated list of pull requests follows it. A release without a section is refused.
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            /^## \[/ { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no '## [$VERSION]' section. Add one before tagging."
+            exit 1
+          fi
+
       # 8.0 for the end-to-end test of a test project that also targets net8.0.
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -110,6 +126,7 @@ jobs:
           path: |
             nupkg/*.nupkg
             sbom/*.cdx.json
+            release-notes.md
           if-no-files-found: error
           retention-days: 7
 
@@ -163,7 +180,7 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ./nupkg/*.nupkg ./sbom/*.cdx.json --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" ./nupkg/*.nupkg ./sbom/*.cdx.json --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file release-notes.md --generate-notes
 
   # The same smoke test as on every PR, but on the package users actually get: the one
   # nuget.org serves, with its signature added. A job of its own because it runs that
