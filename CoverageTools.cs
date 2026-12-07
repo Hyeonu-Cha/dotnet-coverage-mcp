@@ -814,17 +814,16 @@ public class CoverageTools
     /// </summary>
     // The .csproj text first. A project whose test packages come from a Directory.Build.props
     // has none of them in its own text: the packages restore resolved for it
-    // (obj/project.assets.json) show it is one. Not restored, its name has to do: a part named
-    // Test(s) or ending in it (Orders.Tests, App.UnitTests), not any name containing "test"
-    // (Attestation, Contest, Latest).
+    // (obj/project.assets.json) show it is one. A framework that comes through another project
+    // or a package (a shared Testing project, a company meta-package) is in neither, so the
+    // name decides last: a part named Test(s) or ending in it (Orders.Tests, App.UnitTests),
+    // not any name containing "test" (Attestation, Contest, Latest).
     private static bool IsTestProject(string csprojPath)
     {
         if (SourceFileClassifier.IsTestProject(csprojPath)) return true;
         try
         {
-            var environment = TestEnvironmentDetector.Detect(csprojPath);
-            if (environment.Framework != null) return true;
-            if (environment.Source == "obj/project.assets.json") return false;
+            if (TestEnvironmentDetector.Detect(csprojPath).Framework != null) return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException) { }
         return Path.GetFileNameWithoutExtension(csprojPath).Split('.', '-', '_').Any(part =>

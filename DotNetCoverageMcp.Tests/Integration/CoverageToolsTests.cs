@@ -707,6 +707,28 @@ public class CoverageToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task AppendTestCode_RestoredTestProjectWithAnIndirectFramework_IsAccepted()
+    {
+        // xunit through a shared Testing project is not among Orders.Tests' own packages; the
+        // name still shows it is a test project.
+        var dir = Path.Combine(Path.GetTempPath(), $"append-indirect-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(dir, "obj"));
+        File.WriteAllText(Path.Combine(dir, "Orders.Tests.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../Shared.Testing/Shared.Testing.csproj\" /></ItemGroup></Project>");
+        File.WriteAllText(Path.Combine(dir, "obj", "project.assets.json"),
+            """{ "version": 3, "targets": { "net10.0": {} }, "libraries": {}, "project": { "frameworks": { "net10.0": { "dependencies": {} } } } }""");
+        var file = Path.Combine(dir, "OrderServiceTests.cs");
+        File.WriteAllText(file, "public class OrderServiceTests { }");
+        _codeInserter.Setup(c => c.InsertCodeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync(new InsertionResult(InsertionMethod.RoslynAst, "class C { }"));
+        try
+        {
+            (await _sut.AppendTestCode(file, "public void T() { }")).Should().NotContain("notTestProject");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task AppendTestCode_ProjectAboveTheAllowedRoot_IsNotRead()
     {
         // The owning project is looked for only inside the allowed root.
