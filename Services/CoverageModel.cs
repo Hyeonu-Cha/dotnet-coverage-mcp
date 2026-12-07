@@ -112,6 +112,14 @@ internal sealed record CoverageModel(IReadOnlyList<string> SourceRoots, double L
 
         var methods = groups.Select(BuildMethod).ToList();
 
+        // An async or iterator method's key has no signature (its state machine's is
+        // MoveNext()), so its overloads shared one and a diff kept only the first. Number them
+        // in source order: the position, unlike the start line, survives code added above.
+        foreach (var same in methods.Select((m, i) => (Method: m, Index: i))
+                     .GroupBy(x => x.Method.DiffKey).Where(g => g.Count() > 1).ToList())
+            foreach (var (x, n) in same.OrderBy(x => x.Method.FirstLine).Select((x, n) => (x, n)))
+                methods[x.Index] = x.Method with { DiffKey = $"{x.Method.DiffKey}#{n}" };
+
         // Overloads share a name; label them by where they start so they can be told apart.
         var duplicated = methods.GroupBy(m => m.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         methods = methods

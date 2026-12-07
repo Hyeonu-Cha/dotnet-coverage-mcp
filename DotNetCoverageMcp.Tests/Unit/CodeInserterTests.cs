@@ -630,6 +630,52 @@ public void X() { }";
     }
 
     [Fact]
+    public void HoistUsingsIntoContent_SkipsUsingDeclarationsInsideMethods()
+    {
+        // Regression: `using var scope = _scope;` matched the using-line pattern, and the new
+        // directive was spliced into the method body after it.
+        var content = "using Xunit;\n\npublic class T\n{\n    public void A()\n    {\n        using var scope = _scope;\n    }\n}\n";
+
+        var result = CodeInserter.HoistUsingsIntoContent(content, ["using Moq;"]);
+
+        result.Should().StartWith("using Xunit;\nusing Moq;\n");
+        result.IndexOf("using Moq;").Should().BeLessThan(result.IndexOf("public class T"));
+    }
+
+    [Theory]
+    [InlineData("using Pair = (int, int);")]
+    [InlineData("using S = global::System.String;")]
+    [InlineData("using Ints = int[];")]
+    public void SplitLeadingUsings_ExtractsCSharp12Aliases(string alias)
+    {
+        // The pattern allowed only names, so these stayed in the member code and failed as syntax errors.
+        var (usings, remainder) = CodeInserter.SplitLeadingUsings($"{alias}\npublic void X() {{ }}");
+
+        usings.Should().ContainSingle().Which.Should().Be(alias);
+        remainder.Trim().Should().Be("public void X() { }");
+    }
+
+    [Fact]
+    public void TryRoslynInsert_AddsAliasOfATupleType()
+    {
+        // MergeUsings skipped directives without a Name, which a tuple alias does not have.
+        var success = CodeInserter.TryRoslynInsert("namespace N { public class T {} }",
+            "using Pair = (int, int);\npublic Pair X() => (1, 2);", null, out var result, out _);
+
+        success.Should().BeTrue();
+        result.Should().Contain("using Pair = (int, int);");
+    }
+
+    [Fact]
+    public void SplitLeadingUsings_LeavesAUsingDeclarationInTheCode()
+    {
+        var (usings, remainder) = CodeInserter.SplitLeadingUsings("using var x = Make();\npublic void X() { }");
+
+        usings.Should().BeEmpty();
+        remainder.Should().StartWith("using var x");
+    }
+
+    [Fact]
     public void SplitLeadingUsings_ExtractsUsingAfterLineComment()
     {
         var code = "// header comment\nusing System;\npublic void X() { }";

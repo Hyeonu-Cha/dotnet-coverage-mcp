@@ -171,6 +171,25 @@ public class CompilerGeneratedFoldingTests : IDisposable
     }
 
     [Fact]
+    public void Diff_KeepsAsyncOverloadsApart()
+    {
+        // Both overloads' keys were App.Calc.DescribeAsync, so the diff kept only the first and
+        // the second's change was never reported.
+        string Overloads(int secondHits) =>
+            Class("App.Calc/<DescribeAsync>d__3", Method("MoveNext", Line(25, 1) + Line(26, 1))) +
+            Class("App.Calc/<DescribeAsync>d__4", Method("MoveNext", Line(31, secondHits) + Line(32, 1),
+                lr: secondHits > 0 ? "1" : "0.5"));
+        var before = Report(Overloads(0), "before.xml");
+        var after = Report(Overloads(1), "after.xml");
+
+        var diff = _sut.ComputeDiff(after, before);
+
+        diff.ChangedMethods.Should().ContainSingle().Which.Name.Should().Be("DescribeAsync (line 31)");
+        diff.UnchangedCount.Should().Be(1);
+        diff.RemovedMethods.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Diff_IsStableWhenTheStateMachineOrdinalShifts()
     {
         // Adding a method above RunAsync renumbers d__1 to d__2; that is not a change in RunAsync.
