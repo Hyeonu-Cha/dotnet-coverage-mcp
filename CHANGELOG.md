@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SECURITY.md now says that `dotnet test` is not sandboxed by the allowed root.
 
 ### Fixed
+- `get_coverage_diff` reported only the first of a class's async or iterator overloads: they
+  shared one key, so changes in the others were never listed. Overloads are now numbered in
+  source order; a baseline saved by an earlier version lists them once as removed and new.
+- `append_test_code` handles `using` directives with Roslyn instead of a line pattern. A
+  `using var x = y;` declaration inside a test method was taken for a directive on the string
+  fallback, and new directives were inserted into that method. C# 12 aliases of any type
+  (`using Pair = (int, int);`, `using S = global::System.String;`) were left in the inserted
+  code as syntax errors, or dropped.
 - The skills no longer edit tests that were failing before they started. Every test in the
   project runs, so failures can come from files outside the target: a baseline run before any
   test is written marks them as pre-existing, and they are left alone and listed in the final

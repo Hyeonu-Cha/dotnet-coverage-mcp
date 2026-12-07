@@ -174,13 +174,29 @@ public class CodeInserter : ICodeInserter
         return outerBrace;
     }
 
-    // Matches a single `using X;`, `using static X;`, `using alias = X;`, or `global using X;`
-    // directive at the start of a string (after any leading whitespace/comment trivia). We strip
-    // these out of codeToAppend before wrapping it in a class, since using directives are invalid
-    // inside a class body and would otherwise fail the Roslyn parse.
-    private static readonly Regex LeadingUsingRegex = new(
-        @"^(?:global\s+)?using\s+(?:static\s+)?[\w.@=\s<>,]+;[^\S\r\n]*\r?\n?",
-        RegexOptions.Compiled);
+    // Leading `using` directives are stripped out of codeToAppend before it is wrapped in a class,
+    // since they are invalid inside a class body and would otherwise fail the Roslyn parse.
+    private static readonly Regex UsingStart = new(@"^(?:global\s+)?using\b", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Length of the using directive at the start of <paramref name="s"/>, with the spaces and line
+    /// break after it, or 0 when there is none. Roslyn decides what a directive is, so C# 12 aliases
+    /// of any type (`using Pair = (int, int);`, `using S = global::System.String;`) count, and a
+    /// `using var x = y;` declaration does not.
+    /// </summary>
+    private static int LeadingUsingLength(string s)
+    {
+        if (!UsingStart.IsMatch(s)) return 0;
+        var semicolon = s.IndexOf(';');
+        if (semicolon < 0) return 0;
+        var unit = SyntaxFactory.ParseCompilationUnit(s[..(semicolon + 1)]);
+        if (unit.Usings.Count != 1 || unit.Members.Count != 0 || unit.ContainsDiagnostics) return 0;
+        var end = semicolon + 1;
+        while (end < s.Length && s[end] is not ('\r' or '\n') && char.IsWhiteSpace(s[end])) end++;
+        if (end < s.Length && s[end] == '\r') end++;
+        if (end < s.Length && s[end] == '\n') end++;
+        return end;
+    }
 
     internal static (List<string> Usings, string Remainder) SplitLeadingUsings(string code)
     {
@@ -190,12 +206,12 @@ public class CodeInserter : ICodeInserter
         {
             var triviaLen = ConsumeLeadingTrivia(remainder);
             var afterTrivia = remainder[triviaLen..];
-            var match = LeadingUsingRegex.Match(afterTrivia);
-            if (!match.Success || match.Index != 0) break;
-            usings.Add(match.Value.Trim());
+            var length = LeadingUsingLength(afterTrivia);
+            if (length == 0) break;
+            usings.Add(afterTrivia[..length].Trim());
             // Splice out only the using, preserving leading trivia (comments/whitespace) so the
             // original structure of the remainder is not lost.
-            remainder = remainder[..triviaLen] + afterTrivia[match.Length..];
+            remainder = remainder[..triviaLen] + afterTrivia[length..];
         }
         return (usings, remainder);
     }
@@ -532,31 +548,24 @@ public class CodeInserter : ICodeInserter
 
     internal static string HoistUsingsIntoContent(string content, List<string> extractedUsings)
     {
-        // Insert missing usings after the last existing `using ...;` line, or at the very top.
-        // Split alias from name so keys have the same shape as the Roslyn path and are
-        // insensitive to internal whitespace (`M=X` and `M = X` collapse correctly).
-        var existing = new HashSet<string>();
-        foreach (Match m in Regex.Matches(content, @"^\s*using\s+(static\s+)?([\w.@=\s<>,]+);", RegexOptions.Multiline))
-            existing.Add(KeyFromRegexBody(m.Groups[1].Success, m.Groups[2].Value));
+        // Insert missing usings after the file's last top-level using directive, or at the very
+        // top. Read with Roslyn, not a line pattern: `using var scope = _scope;` inside a test
+        // method looked like a directive, and the new ones were spliced into the method body.
+        // A file the Roslyn insertion gave up on still parses well enough for its directives.
+        var root = CSharpSyntaxTree.ParseText(content).GetCompilationUnitRoot();
+        var existing = root.DescendantNodes().OfType<UsingDirectiveSyntax>().Select(RoslynUsingKey).ToHashSet();
 
-        var toAdd = new List<string>();
-        foreach (var raw in extractedUsings)
-        {
-            var tokenMatch = Regex.Match(raw, @"^\s*(?:global\s+)?using\s+(static\s+)?([\w.@=\s<>,]+);");
-            if (!tokenMatch.Success) continue;
-            var key = KeyFromRegexBody(tokenMatch.Groups[1].Success, tokenMatch.Groups[2].Value);
-            if (existing.Add(key))
-                toAdd.Add(raw);
-        }
+        var toAdd = extractedUsings
+            .Where(raw => SyntaxFactory.ParseCompilationUnit(raw).Usings.FirstOrDefault() is { } parsed
+                          && existing.Add(RoslynUsingKey(parsed)))
+            .ToList();
         if (toAdd.Count == 0) return content;
 
-        var lastUsing = Regex.Matches(content, @"^\s*using\s+(?:static\s+)?[\w.@=\s<>,]+;\r?\n", RegexOptions.Multiline)
-            .LastOrDefault();
         var block = string.Join("\n", toAdd) + "\n";
-
-        if (lastUsing != null)
+        if (root.Usings.LastOrDefault() is { } last)
         {
-            var insertAt = lastUsing.Index + lastUsing.Length;
+            var insertAt = last.FullSpan.End;
+            if (content[insertAt - 1] != '\n') block = "\n" + block;
             return content[..insertAt] + block + content[insertAt..];
         }
         return block + "\n" + content;
@@ -564,16 +573,13 @@ public class CodeInserter : ICodeInserter
 
     private static CompilationUnitSyntax MergeUsings(CompilationUnitSyntax root, List<string> extractedUsings)
     {
-        var existing = root.Usings
-            .Where(u => u.Name != null)
-            .Select(RoslynUsingKey)
-            .ToHashSet();
+        var existing = root.Usings.Select(RoslynUsingKey).ToHashSet();
 
         var toAdd = new List<UsingDirectiveSyntax>();
         foreach (var raw in extractedUsings)
         {
             var parsed = SyntaxFactory.ParseCompilationUnit(raw).Usings.FirstOrDefault();
-            if (parsed == null || parsed.Name == null) continue;
+            if (parsed == null) continue;
             if (existing.Add(RoslynUsingKey(parsed)))
                 toAdd.Add(parsed);
         }
@@ -588,27 +594,13 @@ public class CodeInserter : ICodeInserter
     {
         var isStatic = u.StaticKeyword.IsKind(SyntaxKind.StaticKeyword);
         var alias = u.Alias?.Name.Identifier.Text ?? "";
-        return UsingKey(isStatic, alias, u.Name?.ToString() ?? "");
+        // NamespaceOrType, not Name: a C# 12 alias of a tuple or array has no Name.
+        return UsingKey(isStatic, alias, u.NamespaceOrType.ToString());
     }
 
+    // Whitespace removed, so `(int,int)` and `(int, int)` are the same directive.
     private static string UsingKey(bool isStatic, string alias, string name) =>
-        (isStatic ? "static " : "") + alias.Trim() + "|" + name.Trim();
-
-    // Split a regex-captured using body (possibly `alias = name`) into the alias/name pair
-    // so the regex path produces keys shaped like the Roslyn path. This also collapses
-    // whitespace variance around `=` because we trim each side.
-    private static string KeyFromRegexBody(bool isStatic, string body)
-    {
-        var trimmed = body.Trim();
-        var eqIdx = trimmed.IndexOf('=');
-        if (eqIdx > 0)
-        {
-            var alias = trimmed[..eqIdx];
-            var name = trimmed[(eqIdx + 1)..];
-            return UsingKey(isStatic, alias, name);
-        }
-        return UsingKey(isStatic, "", trimmed);
-    }
+        (isStatic ? "static " : "") + alias.Trim() + "|" + string.Concat(name.Where(c => !char.IsWhiteSpace(c)));
 
     internal static string NormalizeWhitespace(string input) =>
         Regex.Replace(input, @"\s+", " ").Trim();
