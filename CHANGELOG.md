@@ -7,9 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-07
+
 ### Changed
 - A release's GitHub notes now start with its CHANGELOG section, and its NuGet page links to
   them. The release workflow refuses a tag whose version has no CHANGELOG section.
+
+### Fixed
+- `get_coverage_diff` reported only the first of a class's async or iterator overloads: they
+  shared one key, so changes in the others were never listed. Overloads are now numbered in
+  source order; a baseline saved by an earlier version lists them once as removed and new.
+- `append_test_code` handles `using` directives with Roslyn instead of a line pattern. A
+  `using var x = y;` declaration inside a test method was taken for a directive on the string
+  fallback, and new directives were inserted into that method. C# 12 aliases of any type
+  (`using Pair = (int, int);`, `using S = global::System.String;`) were left in the inserted
+  code as syntax errors, or dropped.
+- The skills no longer edit tests that were failing before they started. Every test in the
+  project runs, so failures can come from files outside the target: a baseline run before any
+  test is written marks them as pre-existing, and they are left alone and listed in the final
+  report. A test that passed in the baseline and fails later is treated as broken by the new
+  tests, which are fixed instead. The skills stop if the baseline doesn't build or crashes.
 
 ### Security
 - `cleanup_session` deleted every file in `.mcp-coverage` older than `maxAgeMinutes`, whatever
@@ -26,21 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   followed links out of it.
 - `append_test_code` refuses (`notTestProject`) a file whose project is not a test project.
   SECURITY.md now says that `dotnet test` is not sandboxed by the allowed root.
-
-### Fixed
-- `get_coverage_diff` reported only the first of a class's async or iterator overloads: they
-  shared one key, so changes in the others were never listed. Overloads are now numbered in
-  source order; a baseline saved by an earlier version lists them once as removed and new.
-- `append_test_code` handles `using` directives with Roslyn instead of a line pattern. A
-  `using var x = y;` declaration inside a test method was taken for a directive on the string
-  fallback, and new directives were inserted into that method. C# 12 aliases of any type
-  (`using Pair = (int, int);`, `using S = global::System.String;`) were left in the inserted
-  code as syntax errors, or dropped.
-- The skills no longer edit tests that were failing before they started. Every test in the
-  project runs, so failures can come from files outside the target: a baseline run before any
-  test is written marks them as pre-existing, and they are left alone and listed in the final
-  report. A test that passed in the baseline and fails later is treated as broken by the new
-  tests, which are fixed instead. The skills stop if the baseline doesn't build or crashes.
 
 ## [2.2.0] - 2026-12-04
 
@@ -665,7 +667,8 @@ Highlights:
   (`COVERAGE_MCP_DOTNET_TEST_TIMEOUT_MS` overrides).
 - Atomic writes for state files and inserted test code.
 
-[Unreleased]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.0.7...v2.1.0
 [2.0.7]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.0.6...v2.0.7
