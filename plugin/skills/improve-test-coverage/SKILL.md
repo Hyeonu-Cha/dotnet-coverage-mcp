@@ -45,6 +45,7 @@ Either way, each test file owns its setup and mocks: no shared factory or base c
 - **Only fix tests you wrote in this session.** Every test runs, not just the target's, so `failures` can list tests from any file in the test project. Never edit, remove or retry a test you did not write, whatever file it is in:
   - It failed in the baseline (Step 0): it is pre-existing. List it in the final report as `failing before this session`. Coverage from the passing tests is still valid.
   - It passed in the baseline and fails now: your new tests probably broke it through shared state (a static field, a singleton, a shared database file or connection), or it is flaky. Find which of your tests interferes and fix or remove that one. If none does, list it as `flaky or broken by new tests`.
+  - `failures` lists at most 10 tests, and none on Microsoft.Testing.Platform without the TrxReport extension. When the baseline's `failed` count was higher than the tests its `failures` listed, you cannot tell which tests passed in it: treat every test you did not write as pre-existing.
 - **A failing test whose code looks wrong:** when the test expects what the method's name, docs or callers imply and the code does something else (a 500 where a missing record should give 404, `.Min()` throwing on an empty list), do not change the assertion to match the code. Remove the test, mark the method blocked as `possible bug: <one line>`, and list it in the final report.
 - **An error that mentions SQLite** (`SQLite Error 1: ...`, `SQLite does not support ...`) is a limit of the test database, not a test bug: do not retry. Take the next step of the database fallback in `references/integration.md`, or mark the method blocked.
 - **Methods that need SQL Server** (stored procedures or raw SQL through `SqlConnection`/`SqlCommand`, `FromSqlRaw`, `ExecuteSqlRaw`, `SqlQuery`): do not write tests for them. List each in the final report with the reason, e.g. `OrderRepository.GetMonthlyTotalsAsync: executes SQL Server stored procedures via SqlConnection/FromSqlRaw, not testable without a live SQL Server`.
@@ -76,13 +77,18 @@ Example response:
 }
 ```
 
-2. Before writing any test, call `run_tests_with_coverage` once with no filter: the baseline. Note which tests are in its `failures`: they are pre-existing (see [Rules](#rules-for-every-test)). If it returns a build error or `errorType: "testRunAborted"`, stop and tell the user what failed: no coverage can be measured until it is fixed, and fixing code you did not write is not this task
+2. Call `get_test_environment` once for the test project and write every test in that stack: its `conventions` give the exact attributes for tests, data-driven cases, setup and teardown, and `mocking` / `assertions` name the libraries to use. Read its `warnings` (e.g. no coverage collector) before the first run
+3. Before writing any test, call `run_tests_with_coverage` once with the `filter` Step 1 will use (none by default): the baseline. Note its `failed` count and the tests in its `failures`: they are pre-existing (see [Rules](#rules-for-every-test)). Then:
+   - `noTestsMatched` with no filter: the project has no tests yet, so nothing is pre-existing. Carry on.
+   - `projectBusy`: run it again.
+   - Any other error (`buildError`, `testRunAborted`, `noCoverage`, `missingExtension`, `timeout`): stop and tell the user what failed. No coverage can be measured until it is fixed, and fixing code you did not write is not this task.
+   - If the first batch's Step 0.5 writes no code, use the baseline's `coberturaXmlPath` for its Step 2 instead of running Step 1.
 
 ### Step 0.5: Per-batch setup (repeat for each batch)
 For each file in the current batch:
 1. Call `describe_test_target` on the source file: constructor dependencies with how to provide each (mock, `NullLogger`, `Options.Create`, real instance for sealed/concrete classes, SQLite for a `DbContext`), the methods with their decision points, calls a test can't control, the suggested test type, and any existing test file. Read the source itself only for the methods `get_coverage_gaps` points at
 2. Write the class's tests to `testFiles.unit.existing` (or `testFiles.integration.existing`); if it is not set, use `scaffold-test-files` to create `testFiles.unit.fileName` (with `integration-first`, `testFiles.integration.fileName` first). Never put tests for several classes in one new file (`*GapTests.cs`)
-3. Call `get_test_environment` once for the test project and write every test in that stack: its `conventions` give the exact attributes for tests, data-driven cases, setup and teardown, and `mocking` / `assertions` name the libraries to use. Read its `warnings` (e.g. no coverage collector) before the first run
+3. Write every test in the stack `get_test_environment` gave (Step 0)
 4. Verify the test file has per-test setup in that framework's style (xUnit: constructor; NUnit: `[SetUp]`; MSTest: `[TestInitialize]`); add one if missing using `append_test_code`
 
 ### Step 1: Run coverage for the batch (ONE test run)
