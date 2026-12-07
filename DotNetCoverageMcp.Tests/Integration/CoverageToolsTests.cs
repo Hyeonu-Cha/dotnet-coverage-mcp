@@ -32,6 +32,7 @@ public class CoverageToolsTests : IDisposable
         _sessionManager.Setup(s => s.ComputeSuffix(It.IsAny<string?>())).Returns("");
         // Default: path guard accepts everything. Individual tests override to assert rejection.
         _pathGuard.Setup(p => p.Validate(It.IsAny<string>(), It.IsAny<string>()));
+        _pathGuard.Setup(p => p.IsWithinAllowedRoot(It.IsAny<string>())).Returns(true);
         File.WriteAllText(_proj, "<Project />");
     }
 
@@ -705,6 +706,61 @@ public class CoverageToolsTests : IDisposable
             Times.Once);
     }
 
+    [Fact]
+    public async Task AppendTestCode_ProjectAboveTheAllowedRoot_IsNotRead()
+    {
+        // The owning project is looked for only inside the allowed root.
+        var dir = Path.Combine(Path.GetTempPath(), $"append-root-{Guid.NewGuid():N}");
+        var root = Directory.CreateDirectory(Path.Combine(dir, "Root")).FullName;
+        File.WriteAllText(Path.Combine(dir, "App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var file = Path.Combine(root, "Loose.cs");
+        File.WriteAllText(file, "public class Loose { }");
+        _pathGuard.Setup(p => p.IsWithinAllowedRoot(It.IsAny<string>()))
+            .Returns((string p) => p.StartsWith(root, StringComparison.OrdinalIgnoreCase));
+        _codeInserter.Setup(c => c.InsertCodeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync(new InsertionResult(InsertionMethod.RoslynAst, "class C { }"));
+        try
+        {
+            (await _sut.AppendTestCode(file, "public void T() { }")).Should().NotContain("notTestProject");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task AppendTestCode_LinkInATestProjectToProductionCode_IsRefused()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"append-link-{Guid.NewGuid():N}");
+        var app = Directory.CreateDirectory(Path.Combine(dir, "App")).FullName;
+        var tests = Directory.CreateDirectory(Path.Combine(dir, "App.Tests")).FullName;
+        File.WriteAllText(Path.Combine(app, "App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(Path.Combine(tests, "App.Tests.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(Path.Combine(app, "Service.cs"), "public class Service { }");
+        try
+        {
+            try { Directory.CreateSymbolicLink(Path.Combine(tests, "LinkedSrc"), app); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; } // no symlink rights
+
+            AssertError(await _sut.AppendTestCode(Path.Combine(tests, "LinkedSrc", "Service.cs"), "public void T() { }"), "notTestProject");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void GetCoverageDiff_BaselineThatIsALink_IsNotReadOrWritten()
+    {
+        var workDir = Directory.CreateDirectory(Path.Combine(_workDir, "linked-baseline")).FullName;
+        var stateDir = Directory.CreateDirectory(Path.Combine(workDir, ".mcp-coverage")).FullName;
+        var outside = Path.Combine(_workDir, "outside.xml");
+        File.WriteAllText(outside, "<coverage />");
+        try { File.CreateSymbolicLink(Path.Combine(stateDir, ".coverage-prev.xml"), outside); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; } // no symlink rights
+        _sessionManager.Setup(s => s.ResolveCoberturaPath(It.IsAny<string>(), It.IsAny<string?>())).Returns(Path.Combine(workDir, "c.xml"));
+        _sessionManager.Setup(s => s.ComputeSuffix(It.IsAny<string?>())).Returns("");
+
+        AssertError(_sut.GetCoverageDiff("c.xml", workDir), "pathNotAllowed");
+        _fileService.Verify(f => f.AtomicCopyFile(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
     // --- Helpers ---
 
     private static void AssertError(string json, string expectedErrorType)
@@ -728,6 +784,7 @@ public class CoverageToolsTests : IDisposable
 
     [Theory]
     [InlineData("App.csproj", "", false)]
+    [InlineData("Attestation.csproj", "", false)] // "test" inside a word is not a test project
     [InlineData("Specs.csproj", "<ItemGroup><PackageReference Include=\"xunit\" Version=\"2.9.3\" /></ItemGroup>", true)]
     // Test packages that come from a Directory.Build.props are not in the project's own text.
     [InlineData("Orders.Tests.csproj", "", true)]

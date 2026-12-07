@@ -109,7 +109,8 @@ public class SessionManager : ISessionManager
     // state file would let a caller read/write outside PathGuard's allowlist.
     private string? ReadStateFile(string stateFile)
     {
-        if (!File.Exists(stateFile)) return null;
+        // Not through a link either: a repository can ship one pointing anywhere.
+        if (!File.Exists(stateFile) || new FileInfo(stateFile).LinkTarget != null) return null;
         var resolved = File.ReadAllText(stateFile).Trim();
         if (!File.Exists(resolved)) return null;
         if (!_pathGuard.IsWithinAllowedRoot(resolved))

@@ -30,6 +30,7 @@ public class GetSourceFilesTests : IDisposable
         Write("Services/OrderService.cs", "public class OrderService { public bool Place(int n) { if (n > 0) return true; return false; } }");
 
         var pathGuard = new Mock<IPathGuard>();
+        pathGuard.Setup(g => g.IsWithinAllowedRoot(It.IsAny<string>())).Returns(true);
         var fileService = new FileService(NullLogger<FileService>.Instance);
         _sut = new CoverageTools(
             Mock.Of<IProcessRunner>(), Mock.Of<ISessionManager>(), fileService,
