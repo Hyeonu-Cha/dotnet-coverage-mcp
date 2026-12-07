@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A release's GitHub notes now start with its CHANGELOG section, and its NuGet page links to
+  them. The release workflow refuses a tag whose version has no CHANGELOG section.
+
 ### Security
 - `cleanup_session` deleted every file in `.mcp-coverage` older than `maxAgeMinutes`, whatever
   its name, and `.mcp-coverage` was written and cleaned through a symlink or junction. A
