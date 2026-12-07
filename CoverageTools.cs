@@ -297,7 +297,7 @@ public class CoverageTools
     // --- 4. AppendTestCode ---
 
     [McpServerTool(Title = "Append test code", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Insert C# code into a test file via Roslyn AST (string fallback). By default the code goes into the file's test class (the last top-level class with test attributes); pass `targetClass` or `insertAfterAnchor` to choose. Code that is not valid C# member syntax is rejected with `syntaxError`, and a member the class already declares (same name and parameter types) with `duplicateMember`; either way the file is left unchanged. Sending exactly the same code again inserts nothing.")]
+    [Description("Insert C# code into a test file via Roslyn AST (string fallback). By default the code goes into the file's test class (the last top-level class with test attributes); pass `targetClass` or `insertAfterAnchor` to choose. Code that is not valid C# member syntax is rejected with `syntaxError`, and a member the class already declares (same name and parameter types) with `duplicateMember`; either way the file is left unchanged. Sending exactly the same code again inserts nothing. A file in a project that references no test framework and is not named as a test project is refused with `notTestProject`.")]
     public async Task<string> AppendTestCode(
         [Description("Absolute path to the target .cs test file. Must already exist; the file is rewritten atomically.")]
         string testFilePath,
@@ -319,6 +319,16 @@ public class CoverageTools
 
         if (!File.Exists(testFilePath))
             return JsonHelper.Error("fileNotFound", $"Test file not found: {testFilePath}");
+
+        // The skills say never to edit production code; this makes it a check. Only a file in a
+        // project known not to be a test project is refused: a .cs file with no project above it
+        // is compiled into nothing.
+        // The file's real location: a link inside a test project can point at production code.
+        if (new ProjectOwnerLookup(_pathGuard.IsWithinAllowedRoot).OwningProject(SymlinkResolver.Resolve(testFilePath)) is { } project
+            && !IsTestProject(project))
+            return JsonHelper.Error("notTestProject",
+                $"{testFilePath} belongs to {Path.GetFileName(project)}, which is not a test project: it references no " +
+                "xUnit, NUnit or MSTest package. append_test_code writes only to test projects.");
 
         try
         {
@@ -389,10 +399,14 @@ public class CoverageTools
         try { _pathGuard.Validate(workingDir, nameof(workingDir)); }
         catch (UnauthorizedAccessException ex) { return JsonHelper.Error("pathNotAllowed", ex.Message); }
 
-        var stateDir = Path.Combine(workingDir, ".mcp-coverage");
+        if (SessionManager.StateDir(workingDir) is not { } stateDir)
+            return JsonHelper.Error("pathNotAllowed",
+                $"{Path.Combine(workingDir, SessionManager.StateDirName)} is a symlink or junction; the baseline is not written through it. Delete it, or pass another workingDir.");
         Directory.CreateDirectory(stateDir);
         var suffix = _sessionManager.ComputeSuffix(sessionId);
         var prevPath = Path.Combine(stateDir, $".coverage-prev{suffix}.xml");
+        if (new FileInfo(prevPath).LinkTarget != null)
+            return JsonHelper.Error("pathNotAllowed", $"{prevPath} is a symlink; the baseline is not read or written through it. Delete it.");
 
         try
         {
@@ -741,7 +755,7 @@ public class CoverageTools
                     scope = "project";
                     scopePath = Path.GetFullPath(path);
                     var projectDir = Path.GetDirectoryName(scopePath) ?? Directory.GetCurrentDirectory();
-                    var owners = new ProjectOwnerLookup();
+                    var owners = new ProjectOwnerLookup(_pathGuard.IsWithinAllowedRoot);
                     // Projects nested under this one's folder (often its test project) own their
                     // own files; they are not part of this project's scope.
                     filePaths = Directory.GetFiles(projectDir, "*.cs", NoFollowLinks)
@@ -778,7 +792,7 @@ public class CoverageTools
         // SourceFileClassifier). Files the caller names explicitly are always kept, which is
         // also the way to override the classifier for a file it got wrong.
         var classify = scope is "folder" or "project";
-        var projects = new ProjectOwnerLookup();
+        var projects = new ProjectOwnerLookup(_pathGuard.IsWithinAllowedRoot);
         var targets = new ConcurrentBag<string>();
         var excluded = new ConcurrentBag<(string Path, NonTargetReason Reason)>();
         Parallel.ForEach(filePaths, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, f =>
@@ -798,14 +812,34 @@ public class CoverageTools
     /// Finds the .csproj that owns a source file (the nearest one walking up its folders),
     /// with per-directory caching since a scope's files share folders.
     /// </summary>
-    private sealed class ProjectOwnerLookup
+    // The .csproj text first. A project whose test packages come from a Directory.Build.props
+    // has none of them in its own text: the packages restore resolved for it
+    // (obj/project.assets.json) show it is one. A framework that comes through another project
+    // or a package (a shared Testing project, a company meta-package) is in neither, so the
+    // name decides last: a part named Test(s) or ending in it (Orders.Tests, App.UnitTests),
+    // not any name containing "test" (Attestation, Contest, Latest).
+    private static bool IsTestProject(string csprojPath)
+    {
+        if (SourceFileClassifier.IsTestProject(csprojPath)) return true;
+        try
+        {
+            if (TestEnvironmentDetector.Detect(csprojPath).Framework != null) return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException) { }
+        return Path.GetFileNameWithoutExtension(csprojPath).Split('.', '-', '_').Any(part =>
+            part.Equals("Test", StringComparison.OrdinalIgnoreCase) || part.Equals("Tests", StringComparison.OrdinalIgnoreCase)
+            || part.EndsWith("Test", StringComparison.Ordinal) || part.EndsWith("Tests", StringComparison.Ordinal));
+    }
+
+    // Stops at the allowed root: a project above it is outside what the tools may read.
+    private sealed class ProjectOwnerLookup(Func<string, bool> isAllowed)
     {
         private readonly ConcurrentDictionary<string, string?> _projectByDir = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, bool> _isTestProject = new(StringComparer.OrdinalIgnoreCase);
 
         public string? OwningProject(string file) => ProjectIn(Path.GetDirectoryName(file));
 
-        private string? ProjectIn(string? dir) => dir == null ? null : _projectByDir.GetOrAdd(dir, d =>
+        private string? ProjectIn(string? dir) => dir == null || !isAllowed(dir) ? null : _projectByDir.GetOrAdd(dir, d =>
             ProjectFileIn(d) is { } project ? Path.GetFullPath(project) : ProjectIn(Path.GetDirectoryName(d)));
 
         private static string? ProjectFileIn(string dir)

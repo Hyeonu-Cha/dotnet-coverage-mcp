@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- `cleanup_session` deleted every file in `.mcp-coverage` older than `maxAgeMinutes`, whatever
+  its name, and `.mcp-coverage` was written and cleaned through a symlink or junction. A
+  repository shipping `.mcp-coverage` as a link to another folder could have files there
+  deleted. Only the tool's own state files are deleted now, and a linked `.mcp-coverage` is
+  left alone.
+- On Windows, a UNC path (`\\host\share`) under a local `COVERAGE_MCP_ALLOWED_ROOT` was resolved
+  before being rejected, opening an SMB connection that sends the user's NTLM credentials to
+  that host. It is now rejected first.
+- Paths named in a coverage report's `<source>` roots were looked up wherever they pointed;
+  only paths inside the allowed root are now.
+- `describe_test_target` read the declarations of a project above the allowed root, and
+  followed links out of it.
+- `append_test_code` refuses (`notTestProject`) a file whose project is not a test project.
+  SECURITY.md now says that `dotnet test` is not sandboxed by the allowed root.
+
 ### Fixed
 - The skills no longer edit tests that were failing before they started. Every test in the
   project runs, so failures can come from files outside the target: a baseline run before any

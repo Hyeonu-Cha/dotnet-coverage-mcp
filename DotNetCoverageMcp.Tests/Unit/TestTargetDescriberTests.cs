@@ -346,4 +346,19 @@ public class TestTargetDescriberTests : IDisposable
         inserter.Methods.Should().Contain(m => m.Name == "InsertCodeAsync" && m.IsAsync);
         description.ExistingTestFiles.Should().Contain(f => f.EndsWith("CodeInserterTests.cs", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Describe_ReadsNoProjectFilesAboveTheAllowedRoot()
+    {
+        // Regression: the project's declarations were read from the nearest .csproj folder
+        // even when that folder was above the allowed root.
+        var sub = Directory.CreateDirectory(Path.Combine(_app, "Sub")).FullName;
+        var path = Path.Combine(sub, "Scheduler.cs");
+        File.WriteAllText(path, "namespace App; public class Scheduler(Clock clock) { public int Run(int n) => n > 0 ? 1 : 0; }");
+        string KindOfClock(Func<string, bool>? isAllowed) =>
+            TestTargetDescriber.Describe(path, isAllowed).Types.Single().Dependencies.Single().Kind;
+
+        KindOfClock(null).Should().Be("sealedClass");
+        KindOfClock(d => d.StartsWith(sub, StringComparison.OrdinalIgnoreCase)).Should().NotBe("sealedClass");
+    }
 }

@@ -42,6 +42,14 @@ public class PathGuard : IPathGuard
         try { fullPath = Path.GetFullPath(path); }
         catch { return false; }
 
+        // A UNC path (\\host\share) under a local root can never be inside it, and resolving it
+        // below would open an SMB connection to that host first, sending the user's Windows
+        // credentials (NTLM) to it. Only the UNC prefix is checked here: comparing drive letters
+        // before resolving would reject C:\Work\Repo when it is a junction to the root D:\Repos\Repo.
+        if (OperatingSystem.IsWindows() && fullPath.StartsWith(@"\\", StringComparison.Ordinal)
+            && !_allowedRoot.StartsWith(@"\\", StringComparison.Ordinal))
+            return false;
+
         // Resolve symlinks/junctions before the containment check. Without this, a link inside
         // the root that points outside it (root/link -> /etc) passes the lexical test while
         // reading or writing an arbitrary location.

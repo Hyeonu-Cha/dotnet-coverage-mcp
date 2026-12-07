@@ -100,7 +100,7 @@ public static class TestTargetDescriber
     {
         var text = File.ReadAllText(sourceFilePath);
         var root = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
-        var declarations = new ProjectDeclarations(sourceFilePath);
+        var declarations = new ProjectDeclarations(sourceFilePath, isAllowed ?? (_ => true));
 
         var types = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
             .Where(t => t is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax)
@@ -401,7 +401,7 @@ public static class TestTargetDescriber
     /// How types are declared in the source file's project, found by text search so only
     /// the target file needs a syntax tree. Reads each file once, lazily.
     /// </summary>
-    private sealed class ProjectDeclarations(string sourceFilePath)
+    private sealed class ProjectDeclarations(string sourceFilePath, Func<string, bool> isAllowed)
     {
         private List<string>? _texts;
 
@@ -412,12 +412,14 @@ public static class TestTargetDescriber
         private List<string> LoadTexts()
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(sourceFilePath))!;
-            for (var d = new DirectoryInfo(dir); d != null; d = d.Parent)
+            // Stops at the allowed root, like the test file search, and follows no links out of
+            // the project: the files read here are in neither the request nor the root.
+            for (var d = new DirectoryInfo(dir); d != null && isAllowed(d.FullName); d = d.Parent)
             {
                 if (!d.EnumerateFiles("*.csproj").Any()) continue;
                 try
                 {
-                    return Directory.EnumerateFiles(d.FullName, "*.cs", SearchOption.AllDirectories)
+                    return Directory.EnumerateFiles(d.FullName, "*.cs", SearchOptions)
                         .Where(f => !IsBuildOutput(f))
                         .Select(f => { try { return File.ReadAllText(f); } catch (IOException) { return ""; } })
                         .ToList();

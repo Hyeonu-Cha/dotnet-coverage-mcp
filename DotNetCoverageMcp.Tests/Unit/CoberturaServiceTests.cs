@@ -685,4 +685,18 @@ public class CoberturaServiceTests : IDisposable
         File.WriteAllText(path, xml);
         return path;
     }
+
+    [Fact]
+    public void LocalPath_LooksUpOnlyPathsInsideTheAllowedRoot()
+    {
+        // The report's <source> roots are the file's own text: looking up a path outside the
+        // root told the caller whether that file exists.
+        File.WriteAllText(Path.Combine(_tempDir, "Secret.cs"), "");
+        var root = CoberturaService.NormalizePath(_tempDir);
+
+        CoberturaService.LocalPath("Secret.cs", [root], _ => true)
+            .Should().Be(Path.GetFullPath(Path.Combine(_tempDir, "Secret.cs")));
+        CoberturaService.LocalPath("Secret.cs", [root], _ => false)
+            .Should().Be($"{root}/Secret.cs"); // as the report gives it, the same as a missing file
+    }
 }
