@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.Hyeonu-Cha/dotnet-coverage-mcp -->
 
-[![build](https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/actions/workflows/dotnet.yml) [![tests](https://img.shields.io/github/actions/workflow/status/Hyeonu-Cha/dotnet-coverage-mcp/dotnet.yml?branch=main&label=tests)](https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/actions/workflows/dotnet.yml) [![NuGet](https://img.shields.io/nuget/v/dotnet-coverage-mcp.svg)](https://www.nuget.org/packages/dotnet-coverage-mcp/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![build](https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/actions/workflows/dotnet.yml/badge.svg)](https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/actions/workflows/dotnet.yml) [![tests](https://badgen.net/github/checks/Hyeonu-Cha/dotnet-coverage-mcp/main?label=tests)](https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/actions/workflows/dotnet.yml) [![NuGet](https://badgen.net/nuget/v/dotnet-coverage-mcp?label=NuGet)](https://www.nuget.org/packages/dotnet-coverage-mcp/) [![License: MIT](https://badgen.net/static/License/MIT/yellow)](LICENSE)
 
 An MCP server that lets AI assistants (Claude Code, Gemini CLI, Cursor, Copilot) raise .NET test coverage without leaving the chat. It runs `dotnet test`, reads the Cobertura report, tells the agent which methods and branches still need tests, and inserts the tests it writes.
 
