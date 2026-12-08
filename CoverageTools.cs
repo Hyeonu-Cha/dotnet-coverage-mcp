@@ -112,10 +112,31 @@ public class CoverageTools
         var suffix = _sessionManager.ComputeSuffix(sessionId);
         var resultsDir = Path.Combine(workingDir, "TestResults" + (suffix.Length > 0 ? suffix : "-mcp"));
 
-        _fileService.SafeDelete(resultsDir);
-
         var steps = progress == null ? null : new StepProgress(progress);
         steps?.Report($"Starting dotnet test for {Path.GetFileName(testProjectPath)}");
+
+        // One run of a test project at a time, from this server or another agent's (see
+        // ProcessLock). Two runs of one project share its obj/ and bin/: on Windows the later build
+        // failed on locked files (projectBusy), on Linux and macOS the builds could overwrite each
+        // other's outputs with no error. The results folder is cleared under the lock, so a run
+        // that waits can't delete the results of one still running.
+        IDisposable? projectLock;
+        try
+        {
+            projectLock = await ProcessLock.AcquireAsync(testProjectPath, TimeSpan.FromMilliseconds(ProcessRunner.DotnetTestTimeoutMs),
+                () => steps?.Report("Waiting for another run of this test project to finish"), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return JsonHelper.Error("cancelled", "Test run was cancelled by the client.");
+        }
+        if (projectLock == null)
+            return JsonHelper.Error("projectBusy",
+                $"Another run of this test project kept it for the {ProcessRunner.DotnetTestTimeoutMs / 60_000.0:0.#} min this run waits " +
+                "(COVERAGE_MCP_DOTNET_TEST_TIMEOUT_MS). Run again once it has finished.");
+        using var heldProject = projectLock;
+
+        _fileService.SafeDelete(resultsDir);
 
         TestRunResult testResult;
         try
@@ -137,9 +158,10 @@ public class CoverageTools
                 return JsonHelper.Error("timeout", $"Test run timed out. Output (tail): {Tail(testResult.Output)}");
             case TestRunOutcome.BuildError when LockedOutputDetail(testResult.Output, testResult.Error) is { } locked:
                 return JsonHelper.Error("projectBusy",
-                    "The build could not write its output files because another process holds them: another " +
-                    "dotnet test or build of this project, an IDE build, or a test host still running. The test " +
-                    $"code is not the problem; run again once that process has finished.\n{locked}");
+                    "The build could not write its output files because another process holds them: an IDE build, " +
+                    "a dotnet test or build run outside this tool, a run of another test project that builds the same " +
+                    "project, or a test host still running. (Runs of this test project through this tool take turns.) " +
+                    $"The test code is not the problem; run again once that process has finished.\n{locked}");
             case TestRunOutcome.BuildError:
                 return JsonHelper.Error("buildError",
                     $"Build failed (exit code {testResult.ExitCode}).\n{BuildErrorDetail(testResult.Output, testResult.Error)}");

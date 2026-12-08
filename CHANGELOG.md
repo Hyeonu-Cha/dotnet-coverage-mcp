@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Agents whose clients each start their own server (one per session) lost each other's tests:
+  `append_test_code` from two server processes on one test file each read the file and wrote it
+  back, so the second write dropped the first one's test while both reported success. Three
+  processes inserting 15 tests each kept 14 to 27 of the 45. The lock around an insert now holds
+  across server processes too, and all 45 are kept.
+- Two `run_tests_with_coverage` calls on one test project, from one server or several, built into
+  the same `obj/` and `bin/`: on Windows the later builds failed with `projectBusy` (two of three
+  in a test), and on Linux and macOS the builds could overwrite each other's outputs with no
+  error. Runs of one test project now take turns, and a waiting run reports "Waiting for another
+  run of this test project to finish". `projectBusy` remains for builds outside the tool: an IDE
+  build, a `dotnet test` run by hand, or another test project building the same project.
+  Closes #52.
+
 ## [2.3.0] - 2026-12-07
 
 ### Changed

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -18,9 +17,6 @@ public interface IFileService
 public class FileService : IFileService
 {
     private readonly ILogger<FileService> _logger;
-    // One per test file written in this process's life, a handful; never evicted, which is what
-    // let a lock be dropped while a caller still held it (and ~70 lines guarded against that).
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _fileLocks = new();
 
     public FileService(ILogger<FileService> logger)
     {
@@ -127,19 +123,16 @@ public class FileService : IFileService
         }
     }
 
+    // An insert reads the file, adds to it and writes it back; two at once, from this server or
+    // another agent's (see ProcessLock), lost one of them. Inserts take milliseconds.
+    private static readonly TimeSpan FileLockWait = TimeSpan.FromSeconds(30);
+
     public async Task WithFileLockAsync(string filePath, Func<Task> action)
     {
-        var fileLock = _fileLocks.GetOrAdd(NormalizeLockKey(filePath), _ => new SemaphoreSlim(1, 1));
-        await fileLock.WaitAsync();
-        try { await action(); }
-        finally { fileLock.Release(); }
-    }
-
-    private static string NormalizeLockKey(string filePath)
-    {
-        var full = Path.GetFullPath(filePath);
-        // Case-insensitive on Windows; preserve case on Unix (different paths = different files).
-        return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
+        using var held = await ProcessLock.AcquireAsync(filePath, FileLockWait)
+            ?? throw new InvalidOperationException(
+                $"Another process kept '{filePath}' locked for {FileLockWait.TotalSeconds:0} s, so it was not changed. Try again.");
+        await action();
     }
 
     // Approximate — matches a line starting with `public` that ends with `(`, covering

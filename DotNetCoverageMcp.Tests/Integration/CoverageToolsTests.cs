@@ -333,6 +333,37 @@ public class CoverageToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task RunTestsWithCoverage_ProjectRunByAnotherServer_WaitsItsTurn()
+    {
+        // Two runs of one project shared its obj/ and bin/, and the later build failed or
+        // overwrote the other's outputs. Another server process is played by holding the lock file.
+        var lockFile = ProcessLock.LockFile(_proj);
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        var other = new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var ranWhileHeld = false;
+        _processRunner.Setup(p => p.RunDotnetTestAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IProgress<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                ranWhileHeld = other.CanRead;
+                return new TestRunResult(TestRunOutcome.Success, "", "", 0, "/coverage.xml");
+            });
+        var messages = new List<string>();
+
+        var run = _sut.RunTestsWithCoverage(_proj, null, _workDir,
+            progress: new SyncProgress(v => { lock (messages) messages.Add(v.Message!); }));
+        await Task.Delay(300);
+        run.IsCompleted.Should().BeFalse();
+        _fileService.Verify(f => f.SafeDelete(It.IsAny<string>()), Times.Never, "the results folder is cleared only once it is this run's turn");
+        other.Dispose();
+
+        (await run).Should().StartWith("Tests completed.");
+        ranWhileHeld.Should().BeFalse();
+        messages.Should().Contain("Waiting for another run of this test project to finish");
+    }
+
+    [Fact]
     public async Task RunTestsWithCoverage_MergedReport_SaysSoBeforeThePathLine()
     {
         var merged = $"/r/{ProcessRunner.MergedCoverageFile}";

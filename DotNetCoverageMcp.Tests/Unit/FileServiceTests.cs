@@ -228,6 +228,30 @@ public class FileServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task WithFileLockAsync_WaitsForAnotherServerProcessWritingTheFile()
+    {
+        // Two server processes inserting into one test file each read it and wrote it back; the
+        // second write dropped the first one's test. Another process is played by its lock file.
+        var path = Path.Combine(_tempDir, "Shared.cs");
+        var lockFile = ProcessLock.LockFile(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(lockFile)!);
+        var other = new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var ranWhileHeld = true;
+
+        var write = _sut.WithFileLockAsync(path, () =>
+        {
+            ranWhileHeld = other.CanRead;
+            return Task.CompletedTask;
+        });
+        await Task.Delay(200);
+        write.IsCompleted.Should().BeFalse();
+        other.Dispose();
+        await write.WaitAsync(TimeSpan.FromSeconds(10));
+
+        ranWhileHeld.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task WithFileLockAsync_AllowsParallelOnDifferentPaths()
     {
         var path1 = Path.Combine(_tempDir, "a.txt");
