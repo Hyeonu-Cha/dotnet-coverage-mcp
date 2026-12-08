@@ -22,7 +22,7 @@ public interface IProcessRunner
 public class ProcessRunner : IProcessRunner
 {
     private readonly ILogger<ProcessRunner> _logger;
-    private static readonly int DotnetTestTimeoutMs = ReadPositiveIntEnv("COVERAGE_MCP_DOTNET_TEST_TIMEOUT_MS", 600_000);
+    internal static readonly int DotnetTestTimeoutMs = ReadPositiveIntEnv("COVERAGE_MCP_DOTNET_TEST_TIMEOUT_MS", 600_000);
     // Per-test hang timeout passed to `dotnet test --blame-hang-timeout`. A single test
     // exceeding this aborts the whole run and writes a hang dump, so make it configurable:
     // raise it for legitimately long integration tests. Kept at 30s by default.
