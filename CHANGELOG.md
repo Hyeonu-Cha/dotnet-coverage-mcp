@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-09
+
 ### Fixed
 - Agents whose clients each start their own server (one per session) lost each other's tests:
   `append_test_code` from two server processes on one test file each read the file and wrote it
@@ -20,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run of this test project to finish". `projectBusy` remains for builds outside the tool: an IDE
   build, a `dotnet test` run by hand, or another test project building the same project.
   Closes #52.
+
+### Changed
+- The MCP C# SDK (`ModelContextProtocol`) is updated from 2.4.0 to 2.4.1.
 
 ## [2.3.0] - 2026-12-07
 
@@ -681,7 +686,8 @@ Highlights:
   (`COVERAGE_MCP_DOTNET_TEST_TIMEOUT_MS` overrides).
 - Atomic writes for state files and inserted test code.
 
-[Unreleased]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/Hyeonu-Cha/dotnet-coverage-mcp/compare/v2.0.7...v2.1.0
